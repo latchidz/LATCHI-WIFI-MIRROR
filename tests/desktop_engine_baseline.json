@@ -1,0 +1,238 @@
+{
+  "purpose": "Desktop alpha3 presentation-only scope guard. These are accepted alpha2 engine/Android bytes, not a device-performance claim. Update deliberately only if future engine work is authorized.",
+  "accepted_private_source": "9bc220cd358e3d9a76690a6312a833b61674487e",
+  "unchanged_android_version": "0.1.0-alpha2",
+  "unchanged_coordinator_version": 2,
+  "files": [
+    {
+      "path": "android/app/build.gradle",
+      "sha256": "69781f04269a95006e0fb427d95ecaba6aa24736ee473c5f53ff48c046f57da9"
+    },
+    {
+      "path": "android/app/src/main/AndroidManifest.xml",
+      "sha256": "84e9e57a9074514eaf4661777762f4c80e5138153aa04fd1165eab332f11da84"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/CaptureFlow.java",
+      "sha256": "dab721630e3ce5d6fc778b35cd821142f1bfab200d6bde12708357ced158e956"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/CaptureService.java",
+      "sha256": "18867126fd8e69bff5de99fb68046f0c0a55921d5b0e751c5277f0c1a6098187"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/MainActivity.java",
+      "sha256": "abfd07e5c25414b179f29ca1dae17953b0ad6eb990cde120e0f599b2f1263e07"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/PlaybackAudio.java",
+      "sha256": "42f7365b2c9194e374a0e83bf5f35e05e119f253ce52ddae40f54a5ad90f9098"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/SessionEndpoints.java",
+      "sha256": "4ce82aa0a4dc9cafa3f9df327f24e46f2b65d8df49a9cdb06e012c3736378e5e"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/VideoEncoder.java",
+      "sha256": "09290b14d35e75b8bbbd301e20acf4eac10f4193c172b565a70f571e9026fa83"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/Wire.java",
+      "sha256": "8fb75f6ef2d01df20576b35c14eead61e6e2900b0baf2014bc8e3a4a71a2810c"
+    },
+    {
+      "path": "android/app/src/main/java/dz/latchi/wifimirror/bridge/InputBridge.java",
+      "sha256": "80d0b2719bb4c1ebbbda097ec056312dc85f7cb00094fa7caa016a02e41fa785"
+    },
+    {
+      "path": "android/app/src/main/res/drawable/ic_mirror.xml",
+      "sha256": "876264df6bc111f9775190b70fb66dd5d7177e34599976fc7174dce983e9210b"
+    },
+    {
+      "path": "android/build.gradle",
+      "sha256": "4b08d3c261d317db5e5a5f7fa8ade50f361690e3b03fa86ee69a678f2a4b3a37"
+    },
+    {
+      "path": "android/gradle.properties",
+      "sha256": "ef5d3862c0f595898fef587a2a010116e9daf97142f8474d2682c9871f1f60ea"
+    },
+    {
+      "path": "android/settings.gradle",
+      "sha256": "6ffb2e8872d80919fa2f44e74be7dc81c68d353cc174fb2c98fc26627ab698df"
+    },
+    {
+      "path": "codemagic.yaml",
+      "sha256": "5d3e970ddfabd9d12a3617a2662ba776fa8f0b0bb482e58b7fe0c14cd2cf6778"
+    },
+    {
+      "path": "common/adb_tls.hpp",
+      "sha256": "421590ef068331d40edebc22a65eeaf7b00e74a6a4d87f087d465aad3b3e8586"
+    },
+    {
+      "path": "common/protocol.hpp",
+      "sha256": "0d6b4ed7c00864a5c018561b6472ab79b1d8d7d0d7109e6ca0a3aaa6e3f2ec22"
+    },
+    {
+      "path": "desktop/adb.cpp",
+      "sha256": "21281db796a54f9310df7b4b564bf23d808794b45ed7a5e397cadb1d7c485bbf"
+    },
+    {
+      "path": "desktop/adb.hpp",
+      "sha256": "4dcedb74e9e1c50fcf0a48d4a6557e6104191bb0af5c56e2cb4d7aefd4f7a3b5"
+    },
+    {
+      "path": "desktop/app.manifest",
+      "sha256": "a17c7c0160cf69344936ead4debe836e187c45dc9efc02d31c97ed1774a6d1f3"
+    },
+    {
+      "path": "desktop/audio.cpp",
+      "sha256": "0db315c9521367b2ab77261a391b58ea6dffc1c4c57cbd53d9655cd99259b227"
+    },
+    {
+      "path": "desktop/audio.hpp",
+      "sha256": "9bf40d9909b604162123e90f2c01006d86bf837240f75e1b089b4b4af0abeebf"
+    },
+    {
+      "path": "desktop/mirror.ico",
+      "sha256": "9a82439bc3859ac418746ad94384e5b07da26c0121581f5c9a7952c73beadcac"
+    },
+    {
+      "path": "desktop/pairing.rc",
+      "sha256": "c19e33538e65b1aa0658fdf0b689520e2439573a5bfdb1fa2ff34f78a0e19b59"
+    },
+    {
+      "path": "desktop/platform.hpp",
+      "sha256": "1a7cb2265ca4529505f4adfe4de08e21a74e8a7ad4c86145911742de975691cf"
+    },
+    {
+      "path": "desktop/process.hpp",
+      "sha256": "aaeda3d1252f756696a24119d0c446d08ce53edf8943fb94910813fbb7fabb7a"
+    },
+    {
+      "path": "desktop/resource.h",
+      "sha256": "93fca7d7ed0249e8ad2dd676052218f0ea0c5c7f7e990e6afa968e22d772f739"
+    },
+    {
+      "path": "desktop/session.cpp",
+      "sha256": "edd0936492491911c9effebff4a55f44c371f518ea51bc1d7d2a5480bb9f7a8a"
+    },
+    {
+      "path": "desktop/session.hpp",
+      "sha256": "33752a9e5b5ac4c42128b02d9ffb606e6b94594dda46fef6fab79d9be1c1d38b"
+    },
+    {
+      "path": "desktop/tls_probe.cpp",
+      "sha256": "f4fb32a8b5e7cb0509ace6f3e22f48c1c1f946a07e0f2b1d2a85d6211b3bb426"
+    },
+    {
+      "path": "desktop/tls_probe.hpp",
+      "sha256": "b82477f608ca81413dfcb095e51a2a54f7eb2ab4512db174ecd941acbd106589"
+    },
+    {
+      "path": "scripts/build_android.sh",
+      "sha256": "c19a752df6dd6f6a15ce33cd983c9f94623a58fd77027df9fd7cf6dd805cfc27"
+    },
+    {
+      "path": "tests/CaptureFlowTest.java",
+      "sha256": "5a35cb492f767da3ea744a625a78f974bb8a2bb8ea2011c0e3ee2c81388295d6"
+    },
+    {
+      "path": "tests/WireTest.java",
+      "sha256": "923e066dbe9020512ca3a9561bc3086f0fd94622d5977f72596b75f40207c1f4"
+    },
+    {
+      "path": "tests/adb_startup_test.cpp",
+      "sha256": "7f4edc90581a2459c4e9bf104a1aedd214cb65651c288ca177bcde97991a40cd"
+    },
+    {
+      "path": "tests/fake_adb.cpp",
+      "sha256": "6aa3ad81aac771198aae29ef3e831d7533d3d999a0ef7d55b919fa65ff79b07c"
+    },
+    {
+      "path": "tests/process_test.cpp",
+      "sha256": "8129ec4fd05c252fa62649085db2f5d812ccea5f24f397593a6ab59eefbf80d5"
+    },
+    {
+      "path": "tests/protocol_test.cpp",
+      "sha256": "037594c64a7227e981b1614ad6698c6fc2323f490e1d04cd58d8a768988e5b74"
+    },
+    {
+      "path": "tests/socket_test.cpp",
+      "sha256": "90154e0193c9b43c312e59532440eb8d1c6e42768d230be7fb7fad7cc6c07d82"
+    },
+    {
+      "path": "tests/tls_probe_test.cpp",
+      "sha256": "adc7ceb45f40aa162f9d5970f8e41b98efb5bd0d29f8172b65fff456ac72de25"
+    },
+    {
+      "path": "third_party/qrcodegen/PROVENANCE.json",
+      "sha256": "6b315deed1068fcf09179510d0a7934556887697108f3ec97f64050adbd73d76"
+    },
+    {
+      "path": "third_party/qrcodegen/qrcodegen.cpp",
+      "sha256": "8948b57053deb5d132bfc675ca2688b7abef9f03ec633c0de59770c945a66fc9"
+    },
+    {
+      "path": "third_party/qrcodegen/qrcodegen.hpp",
+      "sha256": "675b7c4f8e849b8bcd2b0bc9113c007d9917357d44d42fb7bf52ea563ca39c3c"
+    }
+  ],
+  "ranges": [
+    {
+      "path": "desktop/main.cpp",
+      "label": "session discovery/pairing/stream worker",
+      "start": "    void loop(){",
+      "end": "    void paintTo(",
+      "include_end": false,
+      "sha256": "5514510c29b96a50ed2e352c65ccb0d2ce22c2bbd6238606638f1794c8beed2a"
+    },
+    {
+      "path": "desktop/main.cpp",
+      "label": "pairing request and QR/code/manual logic",
+      "start": "    bool submit(",
+      "end": "    int px(",
+      "include_end": false,
+      "sha256": "c7f183475faecbb972302f8281409219b39f0a5cd526580d1f3a8984ecb9b021"
+    },
+    {
+      "path": "desktop/main.cpp",
+      "label": "existing keyboard code/meta mapping",
+      "start": "int androidKey(",
+      "end": "bool keyboard(",
+      "include_end": false,
+      "sha256": "2debd6f7765f5222d83aa9d9677239b964e67074b16ad18ae0bb54749a8e401b"
+    },
+    {
+      "path": "desktop/main.cpp",
+      "label": "touch/drag/focus/wheel mapping",
+      "start": "    case WM_LBUTTONDOWN:",
+      "end": "}return DefWindowProcW(window,msg,w,l);}",
+      "include_end": true,
+      "sha256": "992068b57770c636e2bc9068ea86c57d1b0d4e882493dac61d576cba4e226f78"
+    },
+    {
+      "path": "desktop/video.cpp",
+      "label": "entire Decoder implementation",
+      "start": "void Decoder::outputType()",
+      "end": null,
+      "include_end": false,
+      "sha256": "52f8dfe095cfb6ef4feccf5789cffe737c7ab6429b84bd55f783c0e47e8b3868"
+    },
+    {
+      "path": "desktop/video.hpp",
+      "label": "entire Decoder declaration",
+      "start": "class Decoder {",
+      "end": null,
+      "include_end": false,
+      "sha256": "e180f80ddd2e1acb5b1995ff032492c872c82382d3b621b92b8d208f529a2e19"
+    },
+    {
+      "path": "desktop/video.cpp",
+      "label": "NV12 extraction and pixel conversion",
+      "start": "static std::vector<uint8_t> nv12(",
+      "end": "    HDC dc=GetDC(window_);",
+      "include_end": false,
+      "sha256": "401cee5fbc1ed6343acd116f9e29cdaacc1a166bd99279c2a33d212fc1779980"
+    }
+  ]
+}

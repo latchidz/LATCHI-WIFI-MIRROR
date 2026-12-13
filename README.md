@@ -1,36 +1,38 @@
-# LATCHI Wi-Fi Mirror — alpha2
+# LATCHI Wi-Fi Mirror — Desktop 0.1.0-alpha3
 
-Personal Android sender + native Windows x64 receiver. **Early development, not a certified or finished mirroring application.**
+Native Windows x64 presentation update. **Keep the accepted Android 0.1.0-alpha2 APK. No Android reinstall/update is required for this desktop version.**
 
-## Scope
+## What changes on the computer
 
-- Same Wi-Fi LAN only; no account, internet relay, subscription or cloud recording.
-- Android 10+ screen + capturable playback audio, with explicit full-display MediaProjection consent and a visible foreground-service stop action.
-- User-approved **official Android 11+ Wireless debugging / TLS pairing** for PC control and encrypted transport. First authorization supports BOTH official QR and the official six-digit pairing code. mDNS is optional when the separate pairing/connect endpoints are entered. Reconnect only to a previously authorized phone. Android settings and router/firewall policy still apply.
-- Native Windows receiver targeting **Windows 8.0+ x64**, including the owner's Windows 8.1 x64 test computer. Compiler settings and static import checks are not runtime certification.
-- Fit-to-window/fullscreen preserves the whole image. No automatic crop/stretch, fake HDR, frame generation or modifications to older Mirror projects.
+- Original native Win32 dark interface, teal accents, grouped pairing/session controls, status and keyboard-focus/hover feedback. No browser runtime, bundled web fonts, large image assets or new animation timer.
+- **F11:** borderless video across the entire monitor. Fullscreen **stretches the entire phone image by default**, without cropping; proportions may intentionally change to fill a differently shaped display.
+- Use the display-mode button under the video to choose full stretch or original aspect. **Ctrl + Shift + F11** switches that preference while fullscreen. **Esc** restores the prior normal/maximized window. The preference is remembered locally.
+- Windowed video always uses original-aspect fit. Mouse/touch coordinates use the same destination geometry as both D3D11 and GDI rendering.
+- No streaming-engine, Android, codec, bitrate, queue, timing, audio, authorization or wire-protocol change. This is not a claim of a newly measured latency/FPS improvement.
 
-## Privacy and permission model
+## Install / update
 
-The APK listens on **abstract Unix-domain sockets**, not on an open LAN streaming port. ADB forwards these through the phone's user-authorized TLS connection. Android socket peers must be the shell UID. Capture authorization remains separate from debugging authorization; pairing alone never starts capture. No microphone source, root, ROM modifications, legacy unauthenticated `adb tcpip 5555`, capture-policy bypass or accessibility-service impersonation.
+Use the native x64 `Setup.exe`, close the running receiver first, and install over alpha2. The installer keeps pairing keys/preferences outside the application directory. It does not autostart the app, install drivers/OS updates, alter firewall rules or revoke trust. Windows publisher signing is not available. Do not disable security protection or download random DLLs.
 
-`RECORD_AUDIO` is required by Android's playback-capture API. Source apps may forbid capturing audio or protected screen content. Screen lock, force-stop, process death and Android's stop controls end the capture; the app does not bypass these restrictions.
+The owner's current test computer is Windows10 and the owner reports excellent alpha2 functionality/speed. The original build target remains Windows8.0+ Intel/AMD x64; modern CI and owner Windows10 testimony do not certify Windows8/8.1 or every phone/network/game. N/KN editions may need the official Media Feature Pack; Google's ADB helper may need the official Universal CRT on older Windows.
+
+## Connection and privacy
+
+- Same private Wi-Fi LAN only; no account, internet relay, subscription or cloud recording. WAN Internet throughput does not determine local Wi-Fi latency.
+- Keep the existing trusted phone. If first-time pairing is needed, use official Android11+ **Wireless debugging** QR or the official six-digit code. Scan QR inside Android's debugging settings, not an ordinary camera.
+- Pairing and main connection ports are different. The optional explicit private IPv4 endpoints avoid relying on mDNS, not router/firewall isolation. No legacy unauthenticated `adb tcpip 5555` mode.
+- Official ADB owns TLS and trust; the private desktop daemon binds only to loopback on port15379. The Android APK uses shell-authorized abstract Unix-domain sockets, not an open LAN streaming port.
+- Capture needs explicit full-display MediaProjection consent for each new session. Pairing alone never starts capture. A visible Android notification offers Stop. No root, ROM changes, microphone source, protected-content/call capture guarantee or permission bypass.
+- Diagnostics are a local copyable summary, excluding pairing codes, QR secrets, session tokens, serials and ADB keys. Nothing is uploaded automatically. Revoke authorization with **Forget** in the phone's Wireless debugging settings.
+
+## Verification and limits
+
+The Windows job checks 43 exact accepted engine/Android files plus seven protected worker/decoder/input/pairing blocks, protocol and 10000 display cases, synthetic NV12-to-GDI pixels, optional available D3D11, real packaged ADB startup, native UI layout/fullscreen/preferences/dialog secrecy, x64 imports, exact install hashes, a real alpha2-to-alpha3 upgrade, same-version reinstall and state-preserving uninstall. These automated gates are not a physical phone/GPU/network or old-OS certification.
+
+Coordinator protocol remains **v2**, compatible with accepted Android alpha2. The first-presented-frame acknowledgment is not continuous FPS/latency telemetry. No shared audio/video presentation clock has been added; source capture policies, Wi-Fi conditions, decoder capabilities and controller/game support still apply.
 
 ## Layout
 
-- `android/`: small framework-only Java Android sender and an isolated shell-authorized input helper.
-- `desktop/`: native Win32 / Media Foundation / Direct3D 11 / WASAPI x64 receiver and QR pairing UI.
-- `common/`, `tests/`: bounded, versioned wire protocol and deterministic tests.
-- `docs/`: security, architecture, compatibility and honest test matrix.
-- `codemagic.yaml`: Android builds **only on Codemagic**, free personal macOS M2 allocation, no automatic build triggers.
-- `.github/workflows/windows.yml`: desktop builds **only on standard GitHub Actions**, manually dispatched, bounded duration.
+`android/`: unchanged framework-only Java sender and authorized input helper. `desktop/`: native Win32 / MF / D3D11 / WASAPI receiver. `common/`, `tests/`: bounded wire protocol, selectable display geometry and regressions. Android builds only on Codemagic; desktop builds manually on a standard GitHub Windows runner.
 
-No credentials, signing keys, local operational notes or user recordings belong in this repository. Nothing changes the source/history/releases of existing LATCHI Mirror, Hub, ROOFA or game projects.
-
-## Alpha2 repair status
-
-Alpha1 failed the owner's actual QR/sender trial; the screenshot alone did not establish the cause. Alpha2 retains official QR and adds six-digit official pairing plus separate pairing/connect IPv4 endpoints. Manual connect is admitted after an STLS preflight; actual cryptographic trust remains entirely with official ADB. No legacy `tcpip` mode is enabled. mDNS is not required when both endpoints are entered. Pair attempts and QR lifetime are bounded; a local, user-copyable summary excludes pairing/session secrets.
-
-The Android lifecycle now separates consent, startup, capture-without-PC, linked-without-displayed-video, first-presented-frame acknowledgment, stopping and retained failure. Both apps must be updated: coordinator protocol is now version 2, while the bounded media header remains unchanged. Duplicate Start is disabled rather than reporting capture as a successful PC connection.
-
-Native CI additionally tests process output draining/stdin/timeouts, TLS preflight rejection of legacy/plain services, all pairing dialogs and diagnostic secrecy. A single Windows job compiles the receiver once, tests it, then packages those exact bytes into native-x64 Setup.exe. Android remains built and signed on Codemagic. These gates do not certify the owner's phone, Win8/8.1, Wi-Fi, performance, controls or A/V synchronization.
+Implementation remains private. No credentials/signing keys, operational notes or recordings belong in this repository. Other Mirror/Original, Hub, ROOFA and game projects are unchanged.

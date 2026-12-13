@@ -1,9 +1,15 @@
 {
-  "release_version": "0.1.0-alpha2",
-  "payload_artifact_name": "LATCHI-WiFi-Mirror-Windows-x64-alpha2",
-  "payload_file": "LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha2.zip",
+  "release_version": "0.1.0-alpha3",
+  "payload_artifact_name": "LATCHI-WiFi-Mirror-Windows-x64-alpha3",
+  "payload_file": "LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha3.zip",
   "compiler_version": "7.1.1",
   "compiler_url": "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe",
   "compiler_sha256": "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0",
-  "scope": "Package only the explicitly SHA256-verified alpha2 receiver from the current native Windows job, or an explicitly selected successful prior alpha2 job. Never relabel the old alpha1 payload. Android is built separately on Codemagic."
+  "scope": "Package only the SHA256-verified alpha3 desktop presentation update from the same native Windows job, or an explicitly selected successful alpha3 run. Never relabel an older payload. Reuse the accepted Android alpha2 APK and coordinator protocol v2 without rebuilding Android.",
+  "previous_accepted_desktop": {
+    "version": "0.1.0-alpha2",
+    "setup_url": "https://github.com/latchidz/LATCHI-RELEASES/releases/download/latchi-wifi-mirror-v0.1.0-alpha2/LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha2-Setup.exe",
+    "setup_sha256": "d4f8a61a0cff405b2c17231557c350e060cf88451fd5cf20568464a202d7682b",
+    "receiver_sha256": "4a04d6b9f1d08a46581abd94fbe43a6532daa5e0b36add6ce701b682a4677f71"
+  }
 }

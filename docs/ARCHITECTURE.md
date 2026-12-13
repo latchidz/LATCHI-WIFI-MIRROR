@@ -10,7 +10,7 @@ The Android app needs no raw Wi-Fi sockets: it uses AF_UNIX and official ADB for
 
 One user-granted MediaProjection -> one VirtualDisplay -> MediaCodec AVC input Surface. Hardware codec preferred; bounded encoded-output queue. On congestion, discard the unfinished GOP and request a new sync frame rather than sending arbitrary dependent P frames after gaps. Codec configuration and generation accompany geometry changes. Rotation resizes and replaces the Surface of the existing VirtualDisplay, never reuses the consent to create a second VirtualDisplay.
 
-Windows uses the inbox Microsoft H.264 MFT, a D3D11 device manager where supported, the decoder's documented Win8 low-latency property, NV12 surfaces, video-processor presentation and fit geometry. CPU decode/GDI is an explicit compatibility fallback, not a high-performance promise. No browser runtime, unnecessary image-processing effects or invented FPS/latency numbers.
+Windows uses the inbox Microsoft H.264 MFT, a D3D11 device manager where supported, the decoder's documented Win8 low-latency property, NV12 surfaces, video-processor presentation and shared selectable display geometry. CPU decode/GDI is an explicit compatibility fallback, not a high-performance promise. No browser runtime, unnecessary image-processing effects or invented FPS/latency numbers.
 
 Current profiles are **requests**, not measured outputs: balanced max1600/60/10Mbps; higher-quality max1920/60/16Mbps; slower-network max1280/60/6Mbps. Codec capability/alignment limits can reduce these.
 
@@ -22,7 +22,7 @@ AudioPlaybackCapture, Android10+, only allowed MEDIA/GAME/UNKNOWN playback in th
 
 The APK cannot inject privileged input. A small shell-only helper inside the signed APK is launched through the explicitly paired ADB session. It must acquire a random active-capture guard from the unprivileged app before opening the input endpoint. Closing the session, disabling control or stopping capture closes the guard and ends the helper. No root/ROM/security-toggle bypass.
 
-PC mouse maps only into the fitted image; letterbox bars are not screen coordinates. Keyboard events, touch drag/wheel, and generic XInput-to-UHID gamepad support are initial implementations. Firmware can reject hidden input APIs or UHID, non-XInput controllers need further work, and **this does not yet inherit or certify the earlier Mirror controller's excellent owner-tested behavior**. Local phone touch remains usable.
+PC mouse maps only into the displayed image. Windowed/original-aspect letterbox bars are not screen coordinates; stretched fullscreen uses the whole monitor and scales both coordinate axes independently. Keyboard events, touch drag/wheel, and generic XInput-to-UHID gamepad support are initial implementations. Firmware can reject hidden input APIs or UHID, non-XInput controllers need further work, and **this does not yet inherit or certify the earlier Mirror controller's excellent owner-tested behavior**. Local phone touch remains usable.
 
 ## Implementation vs verification
 
@@ -33,3 +33,11 @@ This is a prototype architecture and source implementation, not evidence of corr
 The pure-Java CaptureFlow model owns consent/start/stop gates. Capture-ready, receiver handshake, first video bytes sent and a receiver first-presented-frame acknowledgment are distinct events. The coordinator is v2; both sides must be updated. The well-known coordinator socket name stays stable so a mismatched version can produce an update diagnostic. A first-frame acknowledgment is not a continuous display clock, measured latency or measured FPS. Cleanup joins codec/audio workers off the activity thread before allowing a fresh consent request.
 
 The native process runner restricts inherited handles, reads child output after process exit and bounds both output and time. Pairing codes are supplied on stdin, not command-line arguments or diagnostic output. The diagnostic snapshot is local and excludes raw ADB output, addresses, phone serials, QR/password data and session tokens.
+
+## Desktop alpha3: presentation only
+
+The owner accepted alpha2's function and perceived speed. Android, ADB/session/audio/transport and the complete Decoder remain byte-identical; `desktop_presentation_guard.py` checks the accepted baseline. Coordinator v2 and Android alpha2 remain compatible.
+
+`common/display.hpp` selects either the exact old `fit()` result or the entire destination rectangle. Input viewport, D3D11 destination and GDI destination all use it; the source rectangle remains the entire phone frame. Fullscreen defaults to nonuniform full-image stretch, with a locally saved original-aspect preference. Windowed mode always fits. F11/Esc preserve window placement; Ctrl+Shift+F11 switches the preference without reconnecting. Input is released during display-mode transitions.
+
+The redesign is native Win32/GDI, using system fonts and small drawn icons. A size-keyed UI backbuffer is reused rather than allocated for every paint. Painting is event-driven, is separate from the streaming frame loop, and adds no animation timer. No speculative bitrate/queue/timing changes were made from the owner's WAN bandwidth report.

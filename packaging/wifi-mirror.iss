@@ -11,10 +11,10 @@
 [Setup]
 AppId=LATCHI.WiFiMirror.Personal.x64
 AppName=LATCHI Wi-Fi Mirror (Personal Alpha)
-AppVersion=0.1.0-alpha2
-AppVerName=LATCHI Wi-Fi Mirror 0.1.0-alpha2 (x64)
+AppVersion=0.1.0-alpha3
+AppVerName=LATCHI Wi-Fi Mirror 0.1.0-alpha3 (x64)
 AppPublisher=LATCHI
-VersionInfoVersion=0.1.0.2
+VersionInfoVersion=0.1.0.3
 VersionInfoDescription=LATCHI Wi-Fi Mirror personal x64 installer
 SetupArchitecture=x64
 ArchitecturesAllowed=x64os
@@ -42,7 +42,7 @@ LZMADictionarySize=8192
 SolidCompression=yes
 DiskSpanning=no
 OutputDir={#InstallerOutputDir}
-OutputBaseFilename=LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha2-Setup
+OutputBaseFilename=LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha3-Setup
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
@@ -79,7 +79,7 @@ begin
       Exit;
     end;
     { Receiver mutex is checked separately. Stop only our private server so an
-      alpha1 -> alpha2 update can replace locked, identical official helpers. }
+      alpha1/alpha2 -> alpha3 update can replace locked, identical official helpers. }
     Exec(ExistingAdb, '-H 127.0.0.1 -P 15379 kill-server', ExtractFileDir(ExistingAdb), SW_HIDE, ewWaitUntilTerminated, ExitCode);
     Sleep(250);
   end;

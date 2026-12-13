@@ -1,12 +1,12 @@
-name: Repackage verified alpha2 Windows x64 EXE installer
+name: Repackage verified alpha3 Windows x64 EXE installer
 on:
   workflow_dispatch:
     inputs:
       payload_run_id:
-        description: Successful alpha2 native Windows run ID
+        description: Successful alpha3 native Windows run ID
         required: true
       payload_sha256:
-        description: Verified alpha2 receiver ZIP SHA256
+        description: Verified alpha3 receiver ZIP SHA256
         required: true
       receiver_source_commit:
         description: Exact 40-character receiver source commit from provenance
@@ -28,10 +28,10 @@ jobs:
       - name: Guard isolated project source
         shell: pwsh
         run: python scripts/source_guard.py
-      - name: Download explicitly selected alpha2 receiver artifact
+      - name: Download explicitly selected alpha3 receiver artifact
         uses: actions/download-artifact@v4
         with:
-          name: LATCHI-WiFi-Mirror-Windows-x64-alpha2
+          name: LATCHI-WiFi-Mirror-Windows-x64-alpha3
           run-id: ${{ inputs.payload_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/wifi-mirror-installer-source
@@ -45,7 +45,7 @@ jobs:
       - name: Preserve EXE and installer evidence
         uses: actions/upload-artifact@v4
         with:
-          name: LATCHI-WiFi-Mirror-Windows-x64-Setup-alpha2
+          name: LATCHI-WiFi-Mirror-Windows-x64-Setup-alpha3
           path: |
             artifacts/*-Setup.exe
             artifacts/SHA256SUMS-Setup.txt

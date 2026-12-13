@@ -1,5 +1,6 @@
 #include "session.hpp"
 #include "resource.h"
+#include "native_ui.hpp"
 #include "../third_party/qrcodegen/qrcodegen.hpp"
 #include <mfapi.h>
 #include <windowsx.h>
@@ -10,8 +11,9 @@
 namespace {
 using namespace lwm;
 constexpr UINT UPDATE=WM_APP+1;
-constexpr int PAIR=101,OPEN_PHONE=102,CONNECT=103,FULLSCREEN=104,CONTROL=105,CODE=106,DIRECT=107,DIAGNOSTICS=108;
+constexpr int PAIR=101,OPEN_PHONE=102,CONNECT=103,FULLSCREEN=104,CONTROL=105,CODE=106,DIRECT=107,DIAGNOSTICS=108,STRETCH=109;
 struct App;
+LRESULT CALLBACK buttonProc(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
 INT_PTR CALLBACK inputDialog(HWND,UINT,WPARAM,LPARAM);
 INT_PTR CALLBACK qrDialog(HWND,UINT,WPARAM,LPARAM);
 INT_PTR CALLBACK diagnosticsDialog(HWND,UINT,WPARAM,LPARAM);
@@ -34,9 +36,10 @@ std::wstring failure(const CommandResult& r,bool pairing){
     return (pairing?L"لم يؤكد ADB نجاح الإقران؛ افتح رمزًا جديدًا وأعد المحاولة.":L"لم يؤكد ADB اتصالًا موثوقًا؛ تحقق من الاقتران الرسمي وعنوان الاتصال.")+exitCode(r.code);
 }
 struct App {
-    HWND window=nullptr,videoWindow=nullptr;
-    HFONT titleFont=nullptr,normalFont=nullptr,smallFont=nullptr;
-    HWND buttons[8]{};
+    HWND window=nullptr,videoWindow=nullptr,tooltips=nullptr;
+    HFONT titleFont=nullptr,normalFont=nullptr,smallFont=nullptr,headingFont=nullptr,monoFont=nullptr;
+    HWND buttons[9]{},hoverButton=nullptr;
+    ui::Buffer paintBuffer;ui::DialogBrushes dialogBrushes;RECT displayCard{},sideCard{};int dpi=96;
     std::unique_ptr<Adb> adb;std::unique_ptr<Renderer> renderer;std::thread worker;
     std::atomic<bool> alive{true},autoConnect{true},openPhone{false},controlPreference{true},busy{false},retryRequested{true};
     std::atomic<HWND> qrWindow{nullptr};
@@ -51,10 +54,10 @@ struct App {
     uint64_t qrGeneration=0;
     bool qrSucceeded=false,helperReady=false,mdnsAvailable=false;
     size_t mdnsCount=0,deviceCount=0;
-    bool fullscreen=false,dragging=false;uint16_t lastX=0,lastY=0;
+    bool fullscreen=false,stretchFullscreen=true,dragging=false;uint16_t lastX=0,lastY=0;
     WINDOWPLACEMENT placement{sizeof(placement)};LONG_PTR savedStyle=0;
-    int side=350,header=80,clientW=1100,clientH=750;
-    ~App(){alive=false;stopCurrent();if(worker.joinable())worker.join();clearQr();renderer.reset();for(HFONT f:{titleFont,normalFont,smallFont})if(f)DeleteObject(f);}
+    int clientW=1100,clientH=750;
+    ~App(){alive=false;stopCurrent();if(worker.joinable())worker.join();clearQr();renderer.reset();for(HFONT f:{titleFont,normalFont,smallFont,headingFont,monoFont})if(f)DeleteObject(f);}
     void refresh(){if(window)PostMessageW(window,UPDATE,0,0);HWND dialog=qrWindow.load();if(dialog)PostMessageW(dialog,UPDATE,0,0);}
     void setStatus(std::wstring text){
         {std::lock_guard<std::mutex> g(mutex);if(text!=message){message=std::move(text);events.push_back(L"+"+std::to_wstring((GetTickCount64()-started)/1000)+L"s  "+message);while(events.size()>18)events.pop_front();}}
@@ -68,11 +71,12 @@ struct App {
     }
     std::wstring diagnostics(){
         std::lock_guard<std::mutex> g(mutex);
-        std::wstring text=L"LATCHI Wi-Fi Mirror 0.1.0-alpha2 / x64\r\nBundled official ADB: 37.0.1 / private loopback 15379\r\n";
+        std::wstring text=L"LATCHI Wi-Fi Mirror 0.1.0-alpha3 / x64\r\nBundled official ADB: 37.0.1 / private loopback 15379\r\n";
         text+=helperReady?L"ADB startup: READY\r\n":L"ADB startup: NOT READY (see status below)\r\n";
         text+=mdnsAvailable?L"mDNS last query: OK\r\n":L"mDNS last query: unavailable or not queried; manual pairing remains available\r\n";
         text+=L"TLS discovery records: "+std::to_wstring(mdnsCount)+L"; online eligible transports: "+std::to_wstring(deviceCount)+L"\r\n";
         text+=L"Pairing/connection task: "+std::wstring(busy?L"BUSY (bounded timeout)":L"IDLE")+L"\r\n\r\n"+message+L"\r\n\r\n";
+        text+=L"Display active: "+std::wstring(fullscreen_stretch(fullscreen,stretchFullscreen)?L"FULLSCREEN / STRETCH":fullscreen?L"FULLSCREEN / FIT":L"WINDOWED / FIT")+L"\r\nFullscreen preference: "+std::wstring(stretchFullscreen?L"STRETCH":L"FIT")+L"\r\n\r\n";
         for(const auto& line:events)text+=line+L"\r\n";
         text+=L"\r\nLocal summary only. No pairing code, QR password, session token, phone serial or ADB key is included. Nothing is uploaded automatically.\r\nWindows8/8.1 and real phone/network performance are not certified by build tests.";
         return text;
@@ -101,17 +105,76 @@ struct App {
             clearQr();if(result==IDOK)showInput(true);
         }catch(const std::exception& e){setStatus(L"تعذر إنشاء QR: "+wide(e.what()));}
     }
+    int px(int value)const{return MulDiv(value,dpi,96);}
+    int sy(int value)const{const int available=int(sideCard.bottom-sideCard.top);return int(sideCard.top)+MulDiv(px(value),std::min(available,px(470)),px(470));}
+    int sh(int value)const{return std::max(px(24),sy(value)-int(sideCard.top));}
+    void createFonts(){
+        HDC screen=GetDC(nullptr);dpi=std::max(96,GetDeviceCaps(screen,LOGPIXELSY));ReleaseDC(nullptr,screen);
+        auto font=[&](int size,int weight,const wchar_t* face){return CreateFontW(-px(size),0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,face);};
+        titleFont=font(27,FW_BOLD,L"Segoe UI");headingFont=font(22,FW_SEMIBOLD,L"Segoe UI");normalFont=font(15,FW_SEMIBOLD,L"Segoe UI");smallFont=font(13,FW_NORMAL,L"Segoe UI");monoFont=font(11,FW_NORMAL,L"Consolas");
+    }
+    void updateButtonLabels(){
+        const wchar_t* labels[]={autoConnect?L"إيقاف الاتصال":L"استئناف الاتصال",controlPreference?L"تحكّم الحاسوب: مفعّل":L"تحكّم الحاسوب: متوقف",stretchFullscreen?L"ملء الشاشة: تمديد كامل":L"ملء الشاشة: النسبة الأصلية"};int indices[]={4,6,8};
+        for(int i=0;i<3;i++)if(buttons[indices[i]]){wchar_t old[128]{};GetWindowTextW(buttons[indices[i]],old,128);if(std::wstring(old)!=labels[i])SetWindowTextW(buttons[indices[i]],labels[i]);}
+    }
+    void loadDisplayPreference(){stretchFullscreen=GetPrivateProfileIntW(L"display",L"stretch_fullscreen",1,(adb->stateDir()+L"\\preferences.ini").c_str())!=0;updateButtonLabels();}
+    void toggleStretch(){
+        stretchFullscreen=!stretchFullscreen;
+        WritePrivateProfileStringW(L"display",L"stretch_fullscreen",stretchFullscreen?L"1":L"0",(adb->stateDir()+L"\\preferences.ini").c_str());
+        if(renderer)renderer->stretch(fullscreen_stretch(fullscreen,stretchFullscreen));
+        if(fullscreen){auto active=session();if(active){active->resetInput();active->requestVideoRefresh();}if(dragging){dragging=false;ReleaseCapture();}}
+        updateButtonLabels();InvalidateRect(window,nullptr,FALSE);
+    }
     void layout(){
-        RECT r{};GetClientRect(window,&r);clientW=r.right;clientH=r.bottom;
+        RECT r{};GetClientRect(window,&r);clientW=r.right;clientH=r.bottom;if(clientW<2||clientH<2)return;
+        if(renderer)renderer->stretch(fullscreen_stretch(fullscreen,stretchFullscreen));
+        if(tooltips){SendMessageW(tooltips,TTM_ACTIVATE,fullscreen?FALSE:TRUE,0);if(fullscreen)SendMessageW(tooltips,TTM_POP,0,0);}
         if(fullscreen){for(HWND b:buttons)ShowWindow(b,SW_HIDE);MoveWindow(videoWindow,0,0,clientW,clientH,TRUE);}
-        else {for(HWND b:buttons)ShowWindow(b,SW_SHOW);int y=header+12;for(int i=0;i<8;i++){MoveWindow(buttons[i],22,y,side-44,36,TRUE);y+=42;}MoveWindow(videoWindow,side+12,header,std::max(1,clientW-side-32),std::max(1,clientH-header-24),TRUE);}
+        else{
+            const int margin=px(24),gap=px(18),sideWidth=px(300),top=px(108),height=std::max(px(280),clientH-top-px(72));
+            sideCard=ui::rect(clientW-margin-sideWidth,top,sideWidth,height);displayCard=ui::rect(margin,top,int(sideCard.left)-gap-margin,height);
+            const int x=int(sideCard.left)+px(18),w=sideWidth-px(36),half=(w-px(10))/2;
+            auto place=[&](int index,int xx,int yy,int width,int h){MoveWindow(buttons[index],xx,sy(yy),width,sh(h),TRUE);};
+            place(0,x,68,w,48);place(1,x,124,w,42);place(2,x+half+px(10),174,half,36);place(3,x,174,half,36);
+            place(6,x,262,w,40);place(4,x,310,w,40);place(7,x,368,w,34);
+            const int cardW=int(displayCard.right-displayCard.left),modeW=std::min(px(280),(cardW-px(48))*2/3);
+            MoveWindow(buttons[5],int(displayCard.left)+px(16),int(displayCard.top)+px(17),px(148),px(36),TRUE);
+            MoveWindow(buttons[8],int(displayCard.right)-px(16)-modeW,int(displayCard.bottom)-px(48),modeW,px(34),TRUE);
+            for(HWND b:buttons)ShowWindow(b,SW_SHOW);
+            MoveWindow(videoWindow,int(displayCard.left)+px(12),int(displayCard.top)+px(68),std::max(1,cardW-px(24)),std::max(1,height-px(130)),TRUE);
+        }
         if(renderer)try{renderer->resize();}catch(const std::exception& e){setStatus(L"عرض احتياطي: "+wide(e.what()));renderer->forceSoftware();}
-        auto s=session();if(s)s->requestVideoRefresh();InvalidateRect(window,nullptr,TRUE);
+        auto active=session();if(active)active->requestVideoRefresh();InvalidateRect(window,nullptr,FALSE);
     }
     void toggleFullscreen(){
+        auto active=session();if(active)active->resetInput();if(dragging){dragging=false;ReleaseCapture();}
         if(!fullscreen){savedStyle=GetWindowLongPtrW(window,GWL_STYLE);GetWindowPlacement(window,&placement);MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor);SetWindowLongPtrW(window,GWL_STYLE,savedStyle&~WS_OVERLAPPEDWINDOW);fullscreen=true;SetWindowPos(window,HWND_TOP,monitor.rcMonitor.left,monitor.rcMonitor.top,monitor.rcMonitor.right-monitor.rcMonitor.left,monitor.rcMonitor.bottom-monitor.rcMonitor.top,SWP_FRAMECHANGED|SWP_SHOWWINDOW);}
         else{fullscreen=false;SetWindowLongPtrW(window,GWL_STYLE,savedStyle);SetWindowPlacement(window,&placement);SetWindowPos(window,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);}
         layout();SetFocus(videoWindow);
+    }
+    void drawButton(const DRAWITEMSTRUCT& item){
+        HDC dc=item.hDC;RECT box=item.rcItem;const int id=int(item.CtlID);const bool primary=id==PAIR,selected=(item.itemState&ODS_SELECTED)!=0,hover=hoverButton==item.hwndItem,disabled=(item.itemState&ODS_DISABLED)!=0;
+        COLORREF fill=primary?ui::Accent:RGB(20,35,52),border=primary?RGB(94,241,204):ui::Border,ink=primary?ui::AccentInk:ui::Text;
+        if(id==STRETCH){fill=ui::Inset;ink=ui::Muted;}
+        if(hover&&!disabled){fill=primary?RGB(98,241,204):RGB(29,49,68);border=primary?ui::Accent:RGB(65,101,125);}
+        if(selected&&!disabled)fill=primary?RGB(47,185,153):RGB(10,25,41);
+        if(disabled){fill=RGB(19,29,41);ink=ui::Dim;border=RGB(29,42,57);}
+        ui::rounded(dc,box,px(12),fill,(item.itemState&ODS_FOCUS)?ui::Accent:border);
+        const int cx=int(box.right)-px(24),cy=int((box.top+box.bottom)/2),size=px(18);ui::icon(dc,id,cx,cy,size,ink,id!=CONNECT||autoConnect);
+        wchar_t label[160]{};GetWindowTextW(item.hwndItem,label,160);RECT text=box;text.left+=px(12);text.right-=px(44);ui::text(dc,label,text,id==STRETCH?smallFont:normalFont,ink);
+        if(id==CONTROL)ui::dot(dc,int(box.left)+px(14),cy,px(3),controlPreference?ui::Accent:ui::Dim);
+    }
+    void paintEmpty(HDC dc,RECT area){
+        ui::fill(dc,area,ui::Inset);const int w=int(area.right-area.left),h=int(area.bottom-area.top),cx=int(area.left)+w/2,cy=int(area.top)+h/2-px(28);
+        for(int x=int(area.left)+px(32);x<area.right;x+=px(36))for(int y=int(area.top)+px(28);y<area.bottom;y+=px(36))ui::dot(dc,x,y,1,RGB(20,38,56));
+        if(w<px(280)||h<px(210))return;
+        ui::rounded(dc,ui::rect(cx-px(80),cy-px(63),px(160),px(96)),px(15),RGB(14,30,46),RGB(48,78,101));
+        ui::outline(dc,ui::rect(cx-px(70),cy-px(53),px(140),px(74)),px(8),RGB(36,59,80));
+        ui::line(dc,cx,cy+px(34),cx,cy+px(51),RGB(65,100,123),px(2));ui::line(dc,cx-px(29),cy+px(52),cx+px(29),cy+px(52),RGB(65,100,123),px(2));
+        ui::rounded(dc,ui::rect(cx+px(43),cy-px(27),px(43),px(81)),px(12),RGB(13,39,45),RGB(54,175,151));ui::line(dc,cx+px(55),cy+px(43),cx+px(73),cy+px(43),ui::Accent,px(2));
+        ui::line(dc,cx-px(37),cy-px(18),cx+px(14),cy-px(18),RGB(55,140,129),px(2));ui::line(dc,cx+px(7),cy-px(25),cx+px(15),cy-px(18),ui::Accent,px(2));ui::line(dc,cx+px(7),cy-px(11),cx+px(15),cy-px(18),ui::Accent,px(2));
+        ui::text(dc,L"شاشتك، بمساحة أكبر.",ui::rect(int(area.left)+px(16),cy+px(76),w-px(32),px(32)),headingFont,ui::Text,DT_CENTER|DT_RTLREADING|DT_SINGLELINE|DT_NOPREFIX);
+        ui::text(dc,L"ابدأ المشاركة من الهاتف، أو أكمل الربط من اللوحة.",ui::rect(int(area.left)+px(18),cy+px(113),w-px(36),px(34)),smallFont,ui::Muted,DT_CENTER|DT_RTLREADING|DT_WORDBREAK|DT_NOPREFIX);
     }
     void loop(){
         HRESULT co=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -201,22 +264,42 @@ struct App {
         }
         if(SUCCEEDED(co))CoUninitialize();
     }
-    void paint(){
-        PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);RECT area{};GetClientRect(window,&area);HDC mem=CreateCompatibleDC(dc);HBITMAP bitmap=CreateCompatibleBitmap(dc,std::max<LONG>(1,area.right),std::max<LONG>(1,area.bottom));auto old=SelectObject(mem,bitmap);HBRUSH bg=CreateSolidBrush(RGB(11,18,32));FillRect(mem,&area,bg);DeleteObject(bg);SetBkMode(mem,TRANSPARENT);
-        if(!fullscreen){auto draw=[&](const std::wstring& text,RECT r,HFONT font,COLORREF color,UINT flags=DT_RIGHT|DT_RTLREADING|DT_WORDBREAK|DT_NOPREFIX){SelectObject(mem,font);SetTextColor(mem,color);DrawTextW(mem,text.c_str(),-1,&r,flags);};
-            draw(L"LATCHI",{26,18,220,58},titleFont,RGB(69,223,193),DT_LEFT|DT_NOPREFIX);draw(L"Wi-Fi Mirror",{185,24,440,60},normalFont,RGB(245,248,255),DT_LEFT|DT_NOPREFIX);draw(L"نفس الشبكة · QR أو كود رسمي · بلا خادم",{450,25,clientW-30,65},normalFont,RGB(157,177,204));
-            RECT separator{side,header,side+1,clientH-22};HBRUSH line=CreateSolidBrush(RGB(39,54,76));FillRect(mem,&separator,line);DeleteObject(line);
-            std::wstring text;{std::lock_guard<std::mutex> g(mutex);text=message;}
-            draw(text,{24,header+358,side-22,std::min(clientH-65,header+495)},normalFont,RGB(193,210,232));
-            if(clientH>770)draw(L"الترتيب: إقران رسمي مرة واحدة ← اتصال ADB ← موافقة التقاط الشاشة لكل جلسة.\nإذا كان الهاتف يقول إن الالتقاط نشطًا، لا تكرر البدء؛ أكمل اتصال الحاسوب.",{24,header+505,side-24,clientH-72},smallFont,RGB(144,165,193));
-            draw(L"0.1.0-alpha2 • Windows x64\nF11 ملء الشاشة • Esc عودة • الصورة دون قص",{24,clientH-55,side-22,clientH-10},smallFont,RGB(108,132,164));
+    void paintTo(HDC target){
+        RECT area{};GetClientRect(window,&area);if(!target||area.right<1||area.bottom<1)return;if(fullscreen){ui::fill(target,area,ui::Background);return;}HDC dc=paintBuffer.get(target,area.right,area.bottom);ui::fill(dc,area,ui::Background);
+        if(!fullscreen){
+            std::wstring text;bool ready=false;{std::lock_guard<std::mutex> g(mutex);text=message;ready=helperReady;}
+            auto active=session();const bool live=active&&active->connected();
+            ui::rounded(dc,ui::rect(px(24),px(22),px(46),px(46)),px(14),RGB(15,49,47),RGB(31,91,80));ui::icon(dc,FULLSCREEN,px(47),px(45),px(24),ui::Accent);
+            ui::text(dc,L"LATCHI",ui::rect(px(84),px(17),px(180),px(34)),titleFont,ui::Text,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            ui::text(dc,L"WI-FI MIRROR  /  DESKTOP",ui::rect(px(86),px(52),px(270),px(18)),monoFont,ui::Muted,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            const int pillW=px(176),pillX=clientW-px(24)-pillW;ui::rounded(dc,ui::rect(pillX,px(30),pillW,px(32)),px(28),live?RGB(13,48,43):RGB(18,32,47),live?RGB(30,104,83):ui::Border);
+            ui::dot(dc,pillX+px(17),px(46),px(4),live?ui::Accent:!autoConnect?ui::Amber:ui::Dim);
+            ui::text(dc,live?L"متصل بالهاتف":!autoConnect?L"الاتصال متوقف":ready?L"جاهز لربط الهاتف":L"جارٍ التهيئة…",ui::rect(pillX+px(30),px(30),pillW-px(43),px(32)),smallFont,live?ui::Accent:ui::Muted);
+            if(clientW>px(1100))ui::text(dc,L"اتصال محلي. مساحة بلا حدود.",ui::rect(px(420),px(28),pillX-px(444),px(34)),normalFont,ui::Muted);
+            ui::line(dc,px(24),px(87),clientW-px(24),px(87),RGB(25,41,59));
+            ui::rounded(dc,displayCard,px(22),ui::Card,ui::Border);ui::rounded(dc,sideCard,px(22),ui::Card,ui::Border);
+            ui::text(dc,L"مرآة الهاتف",ui::rect(int(displayCard.left)+px(184),int(displayCard.top)+px(10),int(displayCard.right-displayCard.left)-px(204),px(27)),headingFont,ui::Text);
+            ui::text(dc,L"PHONE DISPLAY  /  SAME WI-FI",ui::rect(int(displayCard.left)+px(184),int(displayCard.top)+px(39),int(displayCard.right-displayCard.left)-px(204),px(17)),monoFont,ui::Dim);
+            const int sideX=int(sideCard.left)+px(18),sideW=int(sideCard.right-sideCard.left)-px(36);
+            ui::text(dc,L"01  /  ربط الهاتف",ui::rect(sideX,sy(14),sideW,sh(26)),normalFont,ui::Text);
+            ui::text(dc,L"طريقتان رسميتان. اختر الأسهل لك.",ui::rect(sideX,sy(42),sideW,sh(18)),smallFont,ui::Muted);
+            ui::line(dc,sideX,sy(229),int(sideCard.right)-px(18),sy(229),ui::Border);
+            ui::text(dc,L"02  /  إدارة الجلسة",ui::rect(sideX,sy(233),sideW,sh(23)),normalFont,ui::Muted);
+            if(sideCard.bottom-sy(416)>px(32))ui::text(dc,L"لا حساب • لا خادم وسيط\nلا حاجة لإعادة الإقران كل مرة",ui::rect(sideX,sy(416),sideW,px(39)),smallFont,ui::Dim,DT_RIGHT|DT_RTLREADING|DT_WORDBREAK|DT_NOPREFIX);
+            ui::text(dc,L"F11  /  ESC",ui::rect(int(displayCard.left)+px(18),int(displayCard.bottom)-px(45),px(125),px(28)),monoFont,ui::Dim,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            ui::dot(dc,px(30),clientH-px(36),px(3),live?ui::Accent:ui::Amber);
+            ui::text(dc,text,ui::rect(px(45),clientH-px(52),clientW-px(260),px(40)),smallFont,ui::Muted,DT_RIGHT|DT_RTLREADING|DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+            ui::text(dc,L"DESKTOP alpha3  ·  x64",ui::rect(clientW-px(198),clientH-px(50),px(174),px(28)),monoFont,ui::Dim,DT_RIGHT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         }
-        BitBlt(dc,0,0,area.right,area.bottom,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(bitmap);DeleteDC(mem);EndPaint(window,&ps);
+        BitBlt(target,0,0,area.right,area.bottom,dc,0,0,SRCCOPY);
     }
+    void paint(){PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);paintTo(dc);EndPaint(window,&ps);}
+
 };
 App* app=nullptr;
 
 INT_PTR CALLBACK inputDialog(HWND dialog,UINT msg,WPARAM w,LPARAM l){
+    if(app){auto color=app->dialogBrushes.color(msg,w);if(color)return color;}if(msg==WM_INITDIALOG)ui::darkCaption(dialog);
     auto* data=reinterpret_cast<Request*>(GetWindowLongPtrW(dialog,GWLP_USERDATA));
     if(msg==WM_INITDIALOG){data=reinterpret_cast<Request*>(l);SetWindowLongPtrW(dialog,GWLP_USERDATA,l);SendDlgItemMessageW(dialog,IDC_PAIR_ADDRESS,EM_SETLIMITTEXT,21,0);SendDlgItemMessageW(dialog,IDC_CONNECT_ADDRESS,EM_SETLIMITTEXT,21,0);SendDlgItemMessageW(dialog,IDC_PAIR_CODE,EM_SETLIMITTEXT,6,0);SetDlgItemTextW(dialog,IDC_CONNECT_ADDRESS,wide(data->connectionAddress).c_str());return TRUE;}
     if(msg==WM_COMMAND&&data){
@@ -233,6 +316,7 @@ INT_PTR CALLBACK inputDialog(HWND dialog,UINT msg,WPARAM w,LPARAM l){
     return FALSE;
 }
 INT_PTR CALLBACK qrDialog(HWND dialog,UINT msg,WPARAM w,LPARAM l){
+    if(app){auto color=app->dialogBrushes.color(msg,w);if(color)return color;}if(msg==WM_INITDIALOG)ui::darkCaption(dialog);
     auto* state=reinterpret_cast<App*>(GetWindowLongPtrW(dialog,GWLP_USERDATA));
     if(msg==WM_INITDIALOG){state=reinterpret_cast<App*>(l);SetWindowLongPtrW(dialog,GWLP_USERDATA,l);state->qrWindow=dialog;SetTimer(dialog,1,500,nullptr);PostMessageW(dialog,UPDATE,0,0);return TRUE;}
     if(!state)return FALSE;
@@ -243,6 +327,7 @@ INT_PTR CALLBACK qrDialog(HWND dialog,UINT msg,WPARAM w,LPARAM l){
     return FALSE;
 }
 INT_PTR CALLBACK diagnosticsDialog(HWND dialog,UINT msg,WPARAM w,LPARAM l){
+    if(app){auto color=app->dialogBrushes.color(msg,w);if(color)return color;}if(msg==WM_INITDIALOG)ui::darkCaption(dialog);
     if(msg==WM_INITDIALOG){auto* state=reinterpret_cast<App*>(l);SetDlgItemTextW(dialog,IDC_DIAGNOSTICS_TEXT,state->diagnostics().c_str());return TRUE;}
     if(msg==WM_COMMAND){if(LOWORD(w)==IDCANCEL){EndDialog(dialog,IDCANCEL);return TRUE;}if(LOWORD(w)==IDC_COPY_DIAGNOSTICS){HWND edit=GetDlgItem(dialog,IDC_DIAGNOSTICS_TEXT);int n=GetWindowTextLengthW(edit);if(n>0&&n<32768&&OpenClipboard(dialog)){HGLOBAL data=GlobalAlloc(GMEM_MOVEABLE,size_t(n+1)*sizeof(wchar_t));if(data){auto* text=static_cast<wchar_t*>(GlobalLock(data));if(text){GetWindowTextW(edit,text,n+1);GlobalUnlock(data);EmptyClipboard();if(!SetClipboardData(CF_UNICODETEXT,data))GlobalFree(data);}else GlobalFree(data);}CloseClipboard();}return TRUE;}}
     return FALSE;
@@ -250,11 +335,12 @@ INT_PTR CALLBACK diagnosticsDialog(HWND dialog,UINT msg,WPARAM w,LPARAM l){
 
 int androidKey(WPARAM key,LPARAM bits){if(key>='A'&&key<='Z')return 29+int(key-'A');if(key>='0'&&key<='9')return 7+int(key-'0');if(key>=VK_F1&&key<=VK_F10)return 131+int(key-VK_F1);switch(key){case VK_RETURN:return 66;case VK_SPACE:return 62;case VK_TAB:return 61;case VK_BACK:return 67;case VK_ESCAPE:return 4;case VK_LEFT:return 21;case VK_UP:return 19;case VK_RIGHT:return 22;case VK_DOWN:return 20;case VK_DELETE:return 112;case VK_INSERT:return 124;case VK_HOME:return 122;case VK_END:return 123;case VK_PRIOR:return 92;case VK_NEXT:return 93;case VK_SHIFT:return ((bits>>16)&255)==0x36?60:59;case VK_CONTROL:return (bits&(1<<24))?114:113;case VK_MENU:return (bits&(1<<24))?58:57;case VK_OEM_COMMA:return 55;case VK_OEM_PERIOD:return 56;case VK_OEM_MINUS:return 69;case VK_OEM_PLUS:return 70;case VK_OEM_1:return 74;case VK_OEM_2:return 76;case VK_OEM_3:return 68;case VK_OEM_4:return 71;case VK_OEM_5:return 73;case VK_OEM_6:return 72;case VK_OEM_7:return 75;default:return 0;}}
 int meta(){int m=0;if(GetKeyState(VK_SHIFT)&0x8000)m|=1;if(GetKeyState(VK_MENU)&0x8000)m|=2;if(GetKeyState(VK_CONTROL)&0x8000)m|=0x1000;return m;}
-bool keyboard(UINT msg,WPARAM key,LPARAM bits){if(msg==WM_KEYDOWN&&key==VK_F11){app->toggleFullscreen();return true;}if(msg==WM_KEYDOWN&&key==VK_ESCAPE&&app->fullscreen){app->toggleFullscreen();return true;}if((GetKeyState(VK_MENU)&0x8000)&&key==VK_F4)return false;int code=androidKey(key,bits);auto s=app->session();if(s&&code){s->key(msg==WM_KEYUP||msg==WM_SYSKEYUP?1:0,code,meta());return true;}return false;}
+bool keyboard(UINT msg,WPARAM key,LPARAM bits){if(msg==WM_KEYDOWN&&key==VK_F11){if(bits&(LPARAM(1)<<30))return true;if((GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000))app->toggleStretch();else app->toggleFullscreen();return true;}if(msg==WM_KEYDOWN&&key==VK_ESCAPE&&app->fullscreen){app->toggleFullscreen();return true;}if((GetKeyState(VK_MENU)&0x8000)&&key==VK_F4)return false;int code=androidKey(key,bits);auto s=app->session();if(s&&code){s->key(msg==WM_KEYUP||msg==WM_SYSKEYUP?1:0,code,meta());return true;}return false;}
 LRESULT CALLBACK videoProc(HWND window,UINT msg,WPARAM w,LPARAM l){if(!app)return DefWindowProcW(window,msg,w,l);switch(msg){
     case WM_ERASEBKGND:return 1;
-    case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);auto s=app->session();if(!s||!s->connected()){RECT r{};GetClientRect(window,&r);HBRUSH b=CreateSolidBrush(RGB(6,11,21));FillRect(dc,&r,b);DeleteObject(b);SelectObject(dc,app->normalFont);SetTextColor(dc,RGB(134,157,188));SetBkMode(dc,TRANSPARENT);r.top=std::max<LONG>(0,r.bottom/2-45);DrawTextW(dc,L"شاشة هاتفك ستظهر هنا\nابدأ مشاركة الشاشة من تطبيق Android",-1,&r,DT_CENTER|DT_WORDBREAK|DT_RTLREADING);}EndPaint(window,&ps);return 0;}
-    case WM_KEYDOWN:case WM_KEYUP:case WM_SYSKEYDOWN:case WM_SYSKEYUP:if(keyboard(msg,w,l))return 0;break;
+    case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);auto active=app->session();if(!active||!active->connected()){RECT area{};GetClientRect(window,&area);app->paintEmpty(dc,area);}EndPaint(window,&ps);return 0;}
+    case WM_PRINTCLIENT:{auto active=app->session();if(!active||!active->connected()){RECT area{};GetClientRect(window,&area);app->paintEmpty(reinterpret_cast<HDC>(w),area);}return 0;}
+    case WM_KEYDOWN:case WM_KEYUP:case WM_SYSKEYDOWN:case WM_SYSKEYUP:if(msg==WM_KEYDOWN&&w==VK_TAB){auto active=app->session();if(!active||!active->connected()){HWND next=GetNextDlgTabItem(app->window,GetFocus(),(GetKeyState(VK_SHIFT)&0x8000)!=0);if(next)SetFocus(next);return 0;}}if(keyboard(msg,w,l))return 0;break;
     case WM_LBUTTONDOWN:case WM_LBUTTONUP:case WM_MOUSEMOVE:{if(!app->renderer)return 0;auto s=app->session();if(!s)return 0;Rect r=app->renderer->viewport();int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);uint16_t nx=0,ny=0;if(msg==WM_LBUTTONDOWN){if(!normalize(r,x,y,nx,ny))return 0;SetFocus(window);SetCapture(window);app->dragging=true;app->lastX=nx;app->lastY=ny;s->touch(0,nx,ny);}else if(app->dragging){if(r.w>1&&r.h>1){x=std::max(r.x,std::min(x,r.x+r.w-1));y=std::max(r.y,std::min(y,r.y+r.h-1));normalize(r,x,y,nx,ny);app->lastX=nx;app->lastY=ny;}else{nx=app->lastX;ny=app->lastY;}s->touch(msg==WM_LBUTTONUP?1:2,nx,ny);if(msg==WM_LBUTTONUP){app->dragging=false;ReleaseCapture();}}return 0;}
     case WM_CAPTURECHANGED:case WM_KILLFOCUS:{if(app->dragging){app->dragging=false;auto s=app->session();if(s)s->resetInput();}if(msg==WM_KILLFOCUS){auto s=app->session();if(s)s->resetInput();}return 0;}
     case WM_RBUTTONDOWN:{auto s=app->session();if(s){s->key(0,4,0);s->key(1,4,0);}return 0;}
@@ -262,14 +348,27 @@ LRESULT CALLBACK videoProc(HWND window,UINT msg,WPARAM w,LPARAM l){if(!app)retur
 }return DefWindowProcW(window,msg,w,l);}
 
 
+LRESULT CALLBACK buttonProc(HWND window,UINT msg,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR){
+    if(app){
+        if(msg==WM_MOUSEMOVE&&app->hoverButton!=window){HWND before=app->hoverButton;app->hoverButton=window;if(before)InvalidateRect(before,nullptr,FALSE);TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,window,0};TrackMouseEvent(&track);InvalidateRect(window,nullptr,FALSE);}
+        if(msg==WM_MOUSELEAVE&&app->hoverButton==window){app->hoverButton=nullptr;InvalidateRect(window,nullptr,FALSE);}
+        if(msg==WM_KEYDOWN&&w==VK_TAB){HWND next=GetNextDlgTabItem(app->window,window,(GetKeyState(VK_SHIFT)&0x8000)!=0);if(next)SetFocus(next);return 0;}
+        if(msg==WM_KEYDOWN&&w==VK_RETURN){SendMessageW(app->window,WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(window),BN_CLICKED),reinterpret_cast<LPARAM>(window));return 0;}
+        if((msg==WM_KEYDOWN||msg==WM_KEYUP)&&(w==VK_F11||(w==VK_ESCAPE&&app->fullscreen))){keyboard(msg,w,l);return 0;}
+    }
+    return DefSubclassProc(window,msg,w,l);
+}
+
 LRESULT CALLBACK mainProc(HWND window,UINT msg,WPARAM w,LPARAM l){
     if(!app)return DefWindowProcW(window,msg,w,l);
     switch(msg){
     case WM_SIZE:if(app->videoWindow)app->layout();return 0;
-    case WM_GETMINMAXINFO:{auto* i=reinterpret_cast<MINMAXINFO*>(l);if(!app->fullscreen)i->ptMinTrackSize={980,680};return 0;}
+    case WM_GETMINMAXINFO:{auto* i=reinterpret_cast<MINMAXINFO*>(l);if(!app->fullscreen){MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor);i->ptMinTrackSize={std::min<LONG>(app->px(960),monitor.rcWork.right-monitor.rcWork.left),std::min<LONG>(app->px(680),monitor.rcWork.bottom-monitor.rcWork.top)};}return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:app->paint();return 0;
-    case UPDATE:InvalidateRect(window,nullptr,FALSE);if(app->videoWindow)InvalidateRect(app->videoWindow,nullptr,FALSE);if(app->buttons[4])SetWindowTextW(app->buttons[4],app->autoConnect?L"إيقاف الاتصال":L"استئناف الاتصال التلقائي");return 0;
+    case WM_PRINTCLIENT:app->paintTo(reinterpret_cast<HDC>(w));return 0;
+    case WM_DRAWITEM:if(w>=101&&w<=109){app->drawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(l));return TRUE;}break;
+    case UPDATE:{InvalidateRect(window,nullptr,FALSE);auto active=app->session();if(app->videoWindow&&(!active||!active->connected()))InvalidateRect(app->videoWindow,nullptr,FALSE);app->updateButtonLabels();return 0;}
     case WM_COMMAND:switch(LOWORD(w)){
         case PAIR:app->showQr();break;
         case CODE:app->showInput(true);break;
@@ -278,9 +377,10 @@ LRESULT CALLBACK mainProc(HWND window,UINT msg,WPARAM w,LPARAM l){
         case OPEN_PHONE:app->autoConnect=true;app->retryRequested=true;app->openPhone=true;app->stopCurrent();app->setStatus(L"سيُفتح تطبيق الهاتف المقترن بعد الاتصال. موافقة التقاط الشاشة تبقى على الهاتف.");break;
         case CONNECT:{bool connect=!app->autoConnect.load();app->autoConnect=connect;if(!connect){app->stopCurrent();app->setStatus(L"اتصال الحاسوب متوقف. الالتقاط على الهاتف قد يبقى نشطًا؛ أوقفه من الهاتف إن أردت.");}else{app->retryRequested=true;app->setStatus(L"استؤنف الاتصال التلقائي؛ إذا تغير منفذ الهاتف استخدم «اتصال يدوي».");}break;}
         case FULLSCREEN:app->toggleFullscreen();break;
-        case CONTROL:{bool enabled=!app->controlPreference.load();app->controlPreference=enabled;auto s=app->session();if(s){s->resetInput();s->pcControl=enabled;}SetWindowTextW(app->buttons[6],enabled?L"تحكّم الحاسوب: مفعّل":L"تحكّم الحاسوب: متوقف");break;}
+        case STRETCH:app->toggleStretch();break;
+        case CONTROL:{bool enabled=!app->controlPreference.load();app->controlPreference=enabled;auto s=app->session();if(s){s->resetInput();s->pcControl=enabled;}app->updateButtonLabels();break;}
     }return 0;
-    case WM_KEYDOWN:case WM_KEYUP:case WM_SYSKEYDOWN:case WM_SYSKEYUP:if(keyboard(msg,w,l))return 0;break;
+    case WM_KEYDOWN:case WM_KEYUP:case WM_SYSKEYDOWN:case WM_SYSKEYUP:if(msg==WM_KEYDOWN&&w==VK_TAB){auto active=app->session();if(!active||!active->connected()){HWND next=GetNextDlgTabItem(app->window,GetFocus(),(GetKeyState(VK_SHIFT)&0x8000)!=0);if(next)SetFocus(next);return 0;}}if(keyboard(msg,w,l))return 0;break;
     case WM_CLOSE:app->alive=false;app->stopCurrent();DestroyWindow(window);return 0;
     case WM_DESTROY:PostQuitMessage(0);return 0;
     }
@@ -292,14 +392,21 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
     HRESULT co=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);WSADATA data{};if(WSAStartup(MAKEWORD(2,2),&data))return 1;HRESULT mf=MFStartup(MF_VERSION,MFSTARTUP_LITE);
     int result=1;
     try{
-        check(mf,"Media Foundation initialization (Windows N/KN requires Media Feature Pack)");SetProcessDPIAware();App state;app=&state;
+        check(mf,"Media Foundation initialization (Windows N/KN requires Media Feature Pack)");SetProcessDPIAware();INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES};InitCommonControlsEx(&controls);App state;app=&state;
         WNDCLASSEXW wc{sizeof(wc)};wc.hInstance=instance;wc.lpfnWndProc=mainProc;wc.lpszClassName=L"LATCHIWiFiMirrorWindow";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));RegisterClassExW(&wc);wc.lpfnWndProc=videoProc;wc.lpszClassName=L"LATCHIWiFiMirrorSurface";RegisterClassExW(&wc);
-        state.titleFont=CreateFontW(-28,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");state.normalFont=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");state.smallFont=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-        state.window=CreateWindowExW(0,L"LATCHIWiFiMirrorWindow",L"LATCHI Wi-Fi Mirror • x64 • alpha2",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1140,820,nullptr,nullptr,instance,nullptr);if(!state.window)throw std::runtime_error("Window creation failed");
+        state.createFonts();RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);int width=std::min<int>(state.px(1240),int(work.right-work.left)-state.px(32)),height=std::min<int>(state.px(820),int(work.bottom-work.top)-state.px(32));
+        state.window=CreateWindowExW(WS_EX_CONTROLPARENT,L"LATCHIWiFiMirrorWindow",L"LATCHI Wi-Fi Mirror • Desktop alpha3",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,nullptr,nullptr,instance,nullptr);if(!state.window)throw std::runtime_error("Window creation failed");ui::darkCaption(state.window);
         state.videoWindow=CreateWindowExW(0,L"LATCHIWiFiMirrorSurface",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,1,1,state.window,nullptr,instance,nullptr);
-        const wchar_t* labels[]={L"إقران رسمي بـ QR",L"إقران بكود من 6 أرقام",L"اتصال يدوي بهاتف مقترن",L"فتح تطبيق الهاتف المقترن",L"إيقاف الاتصال",L"ملء الشاشة  F11",L"تحكّم الحاسوب: مفعّل",L"تشخيص الاتصال / نسخ الملخص"};int ids[]={PAIR,CODE,DIRECT,OPEN_PHONE,CONNECT,FULLSCREEN,CONTROL,DIAGNOSTICS};
-        for(int i=0;i<8;i++){state.buttons[i]=CreateWindowExW(0,L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,1,1,state.window,reinterpret_cast<HMENU>(INT_PTR(ids[i])),instance,nullptr);SendMessageW(state.buttons[i],WM_SETFONT,reinterpret_cast<WPARAM>(state.normalFont),TRUE);}
-        state.renderer=std::make_unique<Renderer>(state.videoWindow);state.adb=std::make_unique<Adb>();state.layout();ShowWindow(state.window,show);UpdateWindow(state.window);state.worker=std::thread(&App::loop,&state);
+        const wchar_t* labels[]={L"إقران باستخدام QR",L"إقران بكود من 6 أرقام",L"اتصال يدوي",L"فتح الهاتف",L"إيقاف الاتصال",L"ملء الشاشة",L"تحكّم الحاسوب: مفعّل",L"تشخيص الاتصال",L"ملء الشاشة: تمديد كامل"};int ids[]={PAIR,CODE,DIRECT,OPEN_PHONE,CONNECT,FULLSCREEN,CONTROL,DIAGNOSTICS,STRETCH};
+        for(int i=0;i<9;i++){state.buttons[i]=CreateWindowExW(0,L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,1,1,state.window,reinterpret_cast<HMENU>(INT_PTR(ids[i])),instance,nullptr);SendMessageW(state.buttons[i],WM_SETFONT,reinterpret_cast<WPARAM>(state.normalFont),TRUE);SetWindowSubclass(state.buttons[i],buttonProc,1,0);}
+        state.tooltips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,state.window,nullptr,instance,nullptr);
+        HWND tips=state.tooltips;
+        if(tips){
+            SendMessageW(tips,TTM_SETMAXTIPWIDTH,0,state.px(360));
+            const wchar_t* help[]={L"امسح الرمز بماسح التصحيح اللاسلكي في إعدادات Android.",L"استخدم الكود وعنوان الاقتران الظاهرين على الهاتف.",L"منفذ الصفحة الرئيسية للتصحيح اللاسلكي، لا منفذ الاقتران.",L"فتح التطبيق المقترن؛ تبقى موافقة التقاط الشاشة على الهاتف.",L"إيقاف أو استئناف اتصال الحاسوب فقط.",L"F11 للدخول؛ Esc للعودة. تُخفى الواجهة لعرض الصورة فقط.",L"تفعيل أو إيقاف إدخال الماوس ولوحة المفاتيح ويد XInput.",L"ملخص محلي قابل للنسخ، لا يتضمن أسرار الاقتران.",L"تمديد كامل الصورة دون قص، أو النسبة الأصلية. تبديل داخل ملء الشاشة: Ctrl + Shift + F11."};
+            for(int i=0;i<9;i++){TTTOOLINFOW tool{sizeof(tool)};tool.uFlags=TTF_IDISHWND|TTF_SUBCLASS|TTF_RTLREADING;tool.hwnd=state.window;tool.uId=reinterpret_cast<UINT_PTR>(state.buttons[i]);tool.lpszText=const_cast<wchar_t*>(help[i]);SendMessageW(tips,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tool));}
+        }
+        state.renderer=std::make_unique<Renderer>(state.videoWindow);state.adb=std::make_unique<Adb>();state.loadDisplayPreference();state.layout();ShowWindow(state.window,show);UpdateWindow(state.window);state.worker=std::thread(&App::loop,&state);
         MSG message;while(GetMessageW(&message,nullptr,0,0)>0){TranslateMessage(&message);DispatchMessageW(&message);}result=0;app=nullptr;
     }catch(const std::exception& e){MessageBoxW(nullptr,wide(e.what()).c_str(),L"LATCHI Wi-Fi Mirror",MB_ICONERROR|MB_OK);app=nullptr;}
     if(SUCCEEDED(mf))MFShutdown();WSACleanup();if(SUCCEEDED(co))CoUninitialize();return result;
