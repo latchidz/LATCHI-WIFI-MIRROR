@@ -1,0 +1,30 @@
+name: Native Windows x64 alpha
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: latchi-wifi-windows-alpha
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build, static compatibility audit and native smoke
+        shell: pwsh
+        run: ./scripts/build_windows.ps1
+      - name: Preserve alpha package and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: LATCHI-WiFi-Mirror-Windows-x64-alpha
+          path: |
+            artifacts/*.zip
+            artifacts/SHA256SUMS-Windows.txt
+            artifacts/**/pe-compatibility-audit.json
+            artifacts/**/BUILD-PROVENANCE.json
+          retention-days: 7
+          if-no-files-found: error

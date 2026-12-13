@@ -1,0 +1,15 @@
+{
+  "license": "MIT, retained in each source header",
+  "files": [
+    {
+      "file": "qrcodegen.hpp",
+      "sha256": "675b7c4f8e849b8bcd2b0bc9113c007d9917357d44d42fb7bf52ea563ca39c3c",
+      "upstream": "https://github.com/nayuki/QR-Code-generator/tree/master/cpp"
+    },
+    {
+      "file": "qrcodegen.cpp",
+      "sha256": "8948b57053deb5d132bfc675ca2688b7abef9f03ec633c0de59770c945a66fc9",
+      "upstream": "https://github.com/nayuki/QR-Code-generator/tree/master/cpp"
+    }
+  ]
+}

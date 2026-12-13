@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'dz.latchi.wifimirror'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dz.latchi.wifimirror'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0-alpha1'
+    }
+    signingConfigs {
+        personal {
+            def keyPath = System.getenv('LWM_KEYSTORE_PATH')
+            if (keyPath != null) {
+                storeFile file(keyPath)
+                storePassword System.getenv('LWM_STORE_PASSWORD')
+                keyAlias 'latchi-wifi'
+                keyPassword System.getenv('LWM_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.personal }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
+    lint { abortOnError true; checkReleaseBuilds true; disable 'ObsoleteSdkInt', 'OldTargetApi', 'DiscouragedApi' }
+}
+tasks.register('requirePersonalSigning') {
+    doLast {
+        if (!System.getenv('LWM_KEYSTORE_PATH') || !System.getenv('LWM_STORE_PASSWORD') || !System.getenv('LWM_KEY_PASSWORD')) {
+            throw new GradleException('Personal signing environment is required; never put keys in source.')
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn tasks.named('requirePersonalSigning') }

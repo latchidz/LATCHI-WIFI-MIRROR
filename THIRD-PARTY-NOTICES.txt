@@ -1,0 +1,21 @@
+LATCHI Wi-Fi Mirror — early personal-development project
+
+QR generation:
+Project Nayuki, QR Code generator, C++ implementation.
+Copyright (c) Project Nayuki. MIT license; complete license retained in
+third_party/qrcodegen/qrcodegen.hpp and qrcodegen.cpp and provenance hashes.
+https://github.com/nayuki/QR-Code-generator
+
+Android Debug Bridge (external official Google runtime, not a modified engine):
+Pinned Android SDK Platform-Tools 37.0.1 Windows archive from dl.google.com.
+The package includes Google's NOTICE.txt under tools/; retain it with the
+ADB binary and its support DLLs. Android SDK tools/third-party license terms
+apply to their respective components. No original ADB binary is patched.
+https://developer.android.com/tools/releases/platform-tools
+
+Windows Media Foundation, Direct3D11 and WASAPI are operating-system APIs.
+No Electron/Qt/browser engine, external FFmpeg binary, commercial codec,
+paid streaming service or proprietary game asset is part of this project.
+
+Original LATCHI project source is kept in a dedicated private repository;
+private operational records, credentials and signing keys are not included.

@@ -1,0 +1,23 @@
+workflows:
+  android-personal-alpha:
+    name: LATCHI Wi-Fi Mirror Android personal alpha
+    instance_type: mac_mini_m2
+    max_build_duration: 20
+    environment:
+      java: 17
+      groups:
+        - latchi_wifi_signing
+    scripts:
+      - name: Verify Android SDK
+        script: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build and lint personal signed APK
+        script: bash scripts/build_android.sh
+    artifacts:
+      - artifacts/*.apk
+      - artifacts/SHA256SUMS.txt
+      - android/app/build/reports/lint-results-release.html
+      - android/app/build/reports/lint-results-release.xml
+# Intentionally no push/PR triggers, store publication, billing changes or paid Linux runners.
