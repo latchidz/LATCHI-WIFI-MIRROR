@@ -30,3 +30,5 @@ Official QR and six-digit pairing both remain available. The code enters ADB thr
 The remembered endpoint is saved only with the successfully displayed phone identity and is re-probed before reconnect. The ADB server auto-connect allowlist is TLS-only. Local summaries contain static stage/error categories, not raw ADB stdout, phone serials, IP endpoints or pairing/session secrets. They require a user action to copy and have no upload path.
 
 An in-place Setup update can stop only private ADB loopback port 15379. It executes an existing helper only when its SHA256 exactly equals the official helper just verified by native CI; it does not execute an arbitrary `tools/adb.exe` from a chosen directory, touch port5037, revoke pairing or alter the firewall. CI tests reinstall with that private daemon running and preserves app state.
+
+The private server socket is `tcp:localhost:15379`, not `tcp:127.0.0.1:15379`: ADB recognizes only empty/localhost TCP hosts as local for cold-start daemon auto-spawn. This does not open a LAN listener. CI checks loopback-only listener addresses, and uninstall still targets only port15379.

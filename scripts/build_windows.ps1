@@ -41,6 +41,10 @@ python scripts/audit_pe.py $Stage
 if ($LASTEXITCODE -ne 0) { throw 'PE audit failed' }
 $Source = git rev-parse HEAD
 @{ source=$Source; version='0.1.0-alpha2'; receiver_arch='x64'; toolset=$Toolset; sdk='runner-selected'; Win8_runtime_tested=$false; Win81_runtime_tested=$false; phase='alpha-build-not-device-certified' } | ConvertTo-Json | Out-File "$Stage\BUILD-PROVENANCE.json" -Encoding utf8
+$ProbeState=Join-Path $env:RUNNER_TEMP 'latchi-adb-startup-regression'
+New-Item -ItemType Directory -Force $ProbeState | Out-Null
+& (Join-Path $Root 'native-build\Release\adb-startup-tests.exe') (Join-Path $Stage 'tools\adb.exe') $ProbeState
+if ($LASTEXITCODE -ne 0) { throw 'Packaged ADB startup regression failed; inspect sanitized output above, never bypass this gate' }
 & "$PSScriptRoot\test_windows_ui.ps1" -Executable "$Stage\LATCHI-WiFi-Mirror.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Native Windows UI smoke failed' }
 $Zip = "$Stage.zip"

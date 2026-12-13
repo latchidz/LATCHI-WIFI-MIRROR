@@ -34,3 +34,5 @@ IPv4 home-LAN discovery is the initial discovery path. Router mDNS/client-isolat
 - Windows dialog smoke: all eight buttons, independent pairing/main endpoint fields, masked six-digit entry, QR-to-code fallback and no synthetic code/QR payload in diagnostics.
 - A single Windows native job packages its already-tested hash-pinned alpha2 receiver into Setup and tests install/launch/uninstall; older alpha1 bytes cannot be relabeled as alpha2.
 - Real consent UI recreation, notification Stop, repeated stop/restart, source playback permissions, first frame and input on the reported phone remain hardware acceptance tests, not consequences of the pure state tests.
+
+- Packaged official ADB cold-start gate: reproduce numeric-loopback auto-spawn rejection, then verify localhost startup, host-features and private shutdown through the same child runner. The native UI must report ADB READY, and every listener on private port15379 must be loopback-only. This is not proof that the owner's earlier screenshot had exactly the same cause.

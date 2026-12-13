@@ -61,6 +61,9 @@ try {
     Start-Sleep -Milliseconds 150
   } while((Get-Date) -lt $deadline)
   if($summary -notmatch 'ADB startup: READY'){throw "Bundled ADB startup was not verified: $summary"}
+  $listeners=@(Get-NetTCPConnection -LocalPort 15379 -State Listen -ErrorAction Stop)
+  if($listeners.Count -lt 1){throw 'Private ADB listener was not observed'}
+  foreach($listener in $listeners){if($listener.LocalAddress -notin @('127.0.0.1','::1')){throw 'Private ADB must listen only on loopback, never the LAN/all interfaces'}}
   $dialog=Open-Dialog 106 1102
   $code=[LwmUi]::GetDlgItem($dialog,1102)
   if(([LwmUi]::GetWindowLongW($code,-16) -band 0x20) -eq 0){throw 'Pairing code edit is not password-masked'}

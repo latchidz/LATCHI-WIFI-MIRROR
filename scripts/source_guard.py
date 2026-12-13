@@ -45,6 +45,7 @@ if 'probeAdbTls(' not in (root/'desktop/adb.cpp').read_text(encoding='utf-8'):er
 if 'coordinator_.integer(4)' not in (root/'desktop/session.cpp').read_text(encoding='utf-8'):errors.append('Missing first-presented-frame acknowledgment')
 if 'kVersion = 2' not in (root/'common/protocol.hpp').read_text(encoding='utf-8') or 'VERSION=2' not in (root/'android/app/src/main/java/dz/latchi/wifimirror/Wire.java').read_text(encoding='utf-8'):errors.append('Coordinator version mismatch')
 if 'mac_mini_m2' not in (root/'codemagic.yaml').read_text(encoding='utf-8'):errors.append('Android must use the personal included M2 runner')
+if 'L"tcp:localhost:15379"' not in (root/'desktop/adb.cpp').read_text(encoding='utf-8'):errors.append('Private ADB cold-start requires localhost socket syntax, not numeric remote-host syntax')
 if errors:
     print('\n'.join(errors));sys.exit(1)
 print(json.dumps({'status':'PASS','checks':'source secret scan, Android permissions/one projection, local credential gates, manual native CI'},indent=2))
