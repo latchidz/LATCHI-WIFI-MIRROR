@@ -7,7 +7,8 @@
 - Exact QR session matching among simultaneous/old mDNS pairing announcements.
 - Fit/letterbox geometry and edge-coordinate mapping, no unwanted crop/stretch.
 - Windows PE x64/subsystem/import audit, pinned downloaded dependency hashes.
-- Native CI process/UI/decoder smoke tests where available; modern Windows runner is **not** a Win8 test.
+- Native CI process/window/fullscreen-restore/close smoke and loopback socket-policy tests: idle media stays open, coordinator timeout stays finite, shutdown interrupts a blocked read. These do **not** exercise a phone, a real decode stream, or Win8.
+- Resize/fullscreen and software-decoder fallback request a fresh encoder keyframe. Actual static-screen/rotation/device-loss behavior remains a hardware-test item.
 - Android manifest, lint, release signing and APK package checks on Codemagic only.
 
 ## Owner hardware tests (pending)

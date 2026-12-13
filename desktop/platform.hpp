@@ -42,6 +42,7 @@ public:
     void connectLocal(int port,int timeout=6000){close();SOCKET s=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if(s==INVALID_SOCKET)throw std::runtime_error("Socket creation failed");value=s;
         DWORD t=DWORD(timeout);setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&t),sizeof(t));setsockopt(s,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&t),sizeof(t));BOOL yes=TRUE;setsockopt(s,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&yes),sizeof(yes));
         sockaddr_in a{};a.sin_family=AF_INET;a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);a.sin_port=htons(uint16_t(port));if(connect(s,reinterpret_cast<sockaddr*>(&a),sizeof(a))){close();throw std::runtime_error("Local ADB forward unavailable");}}
+    void receiveTimeout(DWORD milliseconds){if(setsockopt(get(),SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&milliseconds),sizeof(milliseconds)))throw std::runtime_error("Cannot configure stream receive timeout");}
     void read(void* dest,size_t n){auto* p=static_cast<char*>(dest);while(n){int r=recv(get(),p,int(std::min<size_t>(n,65536)),0);if(r<=0)throw std::runtime_error("Stream disconnected or timed out");p+=r;n-=size_t(r);}}
     void write(const void* src,size_t n){auto* p=static_cast<const char*>(src);while(n){int r=send(get(),p,int(std::min<size_t>(n,65536)),0);if(r<=0)throw std::runtime_error("Stream write failed");p+=r;n-=size_t(r);}}
     uint32_t integer(){uint8_t b[4];read(b,4);return u32(b);}void integer(uint32_t x){uint8_t b[4];put32(b,x);write(b,4);}

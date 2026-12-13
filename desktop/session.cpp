@@ -9,17 +9,20 @@ void Session::run(){try{
     // Pin every endpoint to one server-generated random prefix, not arbitrary local sockets.
     if(v.size()!=30||v.rfind("lwm_",0)!=0||!hex_token(v.substr(4,24),24)||v.substr(28)!="_v"||a!=v.substr(0,28)+"_a"||inputName_!=v.substr(0,28)+"_i"||guardName_!=v.substr(0,28)+"_g")throw std::runtime_error("Sender endpoint validation failed");
     video_.connectLocal(addForward(v));video_.authenticate(token_);audio_.connectLocal(addForward(a));audio_.authenticate(token_);
+    // An unchanged screen or disabled playback audio is not a dead connection.
+    // The separate, finite-timeout coordinator heartbeat closes these sockets on loss.
+    video_.receiveTimeout(0);audio_.receiveTimeout(0);
     videoThread_=std::thread(&Session::videoLoop,this);audioThread_=std::thread(&Session::audioLoop,this);
     if(controlAllowed_)try{inputStart();}catch(const std::exception&){if(status)status(L"الصورة والصوت متصلان • التحكّم غير متاح على هذا الإعداد");}
     if(status)status(inputReady_?L"جلسة مشفّرة محلية • الصورة والصوت والتحكّم جاهزة للتجربة":L"جلسة صورة وصوت محلية • التحكّم غير جاهز أو متوقف من الهاتف");
     ULONGLONG nextInputRetry=GetTickCount64()+30000;
-    while(running_){coordinator_.integer(1);if(coordinator_.integer()!=1)break;coordinator_.read(&allowed,1);controlAllowed_=allowed!=0;if(!controlAllowed_){inputReady_=false;input_.close();queueChanged_.notify_all();}
+    while(running_){if(refreshVideo_.exchange(false))coordinator_.integer(3);coordinator_.integer(1);if(coordinator_.integer()!=1)break;coordinator_.read(&allowed,1);controlAllowed_=allowed!=0;if(!controlAllowed_){inputReady_=false;input_.close();queueChanged_.notify_all();}
         if(controlAllowed_&&!inputReady_&&GetTickCount64()>=nextInputRetry){nextInputRetry=GetTickCount64()+30000;try{inputStart();}catch(const std::exception&) {}}
-        for(int i=0;i<20&&running_;i++)Sleep(100);}
+        for(int i=0;i<20&&running_&&!refreshVideo_;i++)Sleep(100);}
 }catch(const std::exception&){if(running_&&status)status(L"في انتظار مشاركة الشاشة من الهاتف • قد يلزم إعادة الاتصال");}stop();join();}
 void Session::stop(){running_=false;inputReady_=false;coordinator_.close();video_.close();audio_.close();input_.close();queueChanged_.notify_all();}
 void Session::join(){for(auto* t:{&videoThread_,&audioThread_,&padThread_,&inputWriter_})if(t->joinable()&&t->get_id()!=std::this_thread::get_id())t->join();if(helper_){if(WaitForSingleObject(helper_.value,700)==WAIT_TIMEOUT)TerminateProcess(helper_.value,0);helper_.reset();}for(int p:ports_)adb_.removeForward(serial_,p);ports_.clear();}
-void Session::videoLoop(){HRESULT co=CoInitializeEx(nullptr,COINIT_MULTITHREADED);try{Decoder decoder(renderer_);decoder.status=status;std::array<uint8_t,32> header;while(running_){video_.read(header.data(),header.size());Header h=decode(header.data(),header.size());if(h.kind!=Kind::Video&&h.kind!=Kind::VideoConfig)throw std::runtime_error("Unexpected video packet");std::vector<uint8_t> data(h.size);video_.read(data.data(),data.size());screenW_=h.screenWidth;screenH_=h.screenHeight;if(h.kind==Kind::VideoConfig)decoder.configure(h,data);else{decoder.feed(h,data);frames_++;}}}catch(const std::exception& e){if(running_&&status)status(L"انقطع مسار الصورة: "+wide(e.what()));stop();}if(SUCCEEDED(co))CoUninitialize();}
+void Session::videoLoop(){HRESULT co=CoInitializeEx(nullptr,COINIT_MULTITHREADED);try{Decoder decoder(renderer_);decoder.status=status;decoder.requestSync=[this]{requestVideoRefresh();};std::array<uint8_t,32> header;while(running_){video_.read(header.data(),header.size());Header h=decode(header.data(),header.size());if(h.kind!=Kind::Video&&h.kind!=Kind::VideoConfig)throw std::runtime_error("Unexpected video packet");std::vector<uint8_t> data(h.size);video_.read(data.data(),data.size());screenW_=h.screenWidth;screenH_=h.screenHeight;if(h.kind==Kind::VideoConfig)decoder.configure(h,data);else{decoder.feed(h,data);frames_++;}}}catch(const std::exception& e){if(running_&&status)status(L"انقطع مسار الصورة: "+wide(e.what()));stop();}if(SUCCEEDED(co))CoUninitialize();}
 void Session::audioLoop(){try{std::array<uint8_t,32> header;audio_.read(header.data(),header.size());Header h=decode(header.data(),header.size());if(h.kind!=Kind::AudioConfig||h.size!=8)throw std::runtime_error("Unsupported audio config");uint8_t config[8];audio_.read(config,8);if(u32(config)!=48000||u16(config+4)!=2||u16(config+6)!=16)throw std::runtime_error("Unsupported audio format");AudioPlayer player(status);player.start();while(running_){audio_.read(header.data(),header.size());h=decode(header.data(),header.size());if(h.kind!=Kind::Audio)throw std::runtime_error("Unexpected audio packet");std::vector<uint8_t> block(h.size);audio_.read(block.data(),block.size());player.push(block);}}catch(const std::exception&){/* audio policy/disabled audio must never tear down the screen */}}
 void Session::inputStart(){
     inputReady_=false;input_.close();queueChanged_.notify_all();
@@ -44,11 +47,11 @@ void Session::inputWriteLoop(){
 void Session::key(int action,int code,int meta){if(!pcControl)return;std::vector<uint8_t>b(13);b[0]=0;put32(b.data()+1,uint32_t(action));put32(b.data()+5,uint32_t(code));put32(b.data()+9,uint32_t(meta));packet(b);}
 void Session::touch(int action,uint16_t nx,uint16_t ny){if(!pcControl)return;int w=screenW_,h=screenH_;if(w<1||h<1)return;std::vector<uint8_t>b(10);b[0]=1;b[1]=uint8_t(action);put16(b.data()+2,nx);put16(b.data()+4,ny);put16(b.data()+6,uint16_t(w));put16(b.data()+8,uint16_t(h));packet(b);}
 void Session::scroll(uint16_t nx,uint16_t ny,int dx,int dy){if(!pcControl)return;int w=screenW_,h=screenH_;if(w<1||h<1)return;std::vector<uint8_t>b(13);b[0]=2;put16(b.data()+1,nx);put16(b.data()+3,ny);put16(b.data()+5,uint16_t(w));put16(b.data()+7,uint16_t(h));put16(b.data()+9,uint16_t(int16_t(dx)));put16(b.data()+11,uint16_t(int16_t(dy)));packet(b);}
-void Session::resetInput(){packet({7});}
+void Session::resetInput(){packet({7});inputReset_++;}
 void Session::stopPhone(){/* coordinator has one owning thread; close here, phone Stop remains its explicit UI action. */stop();}
 void Session::padLoop(){
-    std::array<bool,4> present{};std::array<std::array<uint8_t,15>,4> last{};
-    while(running_&&inputReady_){for(DWORD id=0;id<4;id++){XINPUT_STATE s{};bool found=pcControl&&GetForegroundWindow()==GetAncestor(renderer_.window(),GA_ROOT)&&XInputGetState(id,&s)==ERROR_SUCCESS;
+    std::array<bool,4> present{};std::array<std::array<uint8_t,15>,4> last{};uint64_t reset=inputReset_.load();
+    while(running_&&inputReady_){uint64_t nextReset=inputReset_.load();if(nextReset!=reset){present.fill(false);reset=nextReset;}for(DWORD id=0;id<4;id++){XINPUT_STATE s{};bool found=pcControl&&GetForegroundWindow()==GetAncestor(renderer_.window(),GA_ROOT)&&XInputGetState(id,&s)==ERROR_SUCCESS;
         if(!found){if(present[id]){packet({6,uint8_t(id)});present[id]=false;}continue;}
         if(!present[id]){packet({4,uint8_t(id)});present[id]=true;last[id].fill(0xff);}
         std::array<uint8_t,15> report{};WORD buttons=s.Gamepad.wButtons;uint16_t mapped=0;const WORD mask[]={XINPUT_GAMEPAD_A,XINPUT_GAMEPAD_B,XINPUT_GAMEPAD_X,XINPUT_GAMEPAD_Y,XINPUT_GAMEPAD_LEFT_SHOULDER,XINPUT_GAMEPAD_RIGHT_SHOULDER,XINPUT_GAMEPAD_BACK,XINPUT_GAMEPAD_START,XINPUT_GAMEPAD_LEFT_THUMB,XINPUT_GAMEPAD_RIGHT_THUMB};for(int bit=0;bit<10;bit++)if(buttons&mask[bit])mapped|=uint16_t(1<<bit);

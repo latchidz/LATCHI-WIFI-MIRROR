@@ -29,6 +29,7 @@ class Decoder {
     void open();void outputType();void drain();
 public:
     std::function<void(const std::wstring&)> status;
+    std::function<void()> requestSync;
     explicit Decoder(Renderer& renderer):renderer_(renderer){}
     void configure(const Header& header,const std::vector<uint8_t>& config);
     void feed(const Header& header,const std::vector<uint8_t>& data);
