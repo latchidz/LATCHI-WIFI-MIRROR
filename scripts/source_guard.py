@@ -24,11 +24,18 @@ if android.count('projection.createVirtualDisplay(')!=1:errors.append('Projectio
 if 'getUid()==2000' not in android:errors.append('Missing AF_UNIX shell credential gate')
 for required in ('createConfigForDefaultDisplay','START_NOT_STICKY','AudioPlaybackCaptureConfiguration'):
     if required not in android:errors.append('Missing lifecycle requirement: '+required)
-workflow=root/'.github/workflows/windows.yml'
-if workflow.exists():
+for workflow in (root/'.github/workflows').glob('*.yml'):
     text=workflow.read_text(encoding='utf-8')
     if 'windows-2022' not in text or 'workflow_dispatch:' not in text:errors.append('Windows CI must be manual standard runner')
     if re.search(r'^\s+(push|pull_request):',text,re.M):errors.append('Unapproved automatic CI trigger')
+installer=root/'packaging/wifi-mirror.iss'
+if installer.exists():
+    text=installer.read_text(encoding='utf-8-sig')
+    for requirement in ('SetupArchitecture=x64','ArchitecturesAllowed=x64os','MinVersion=6.2','PrivilegesRequired=lowest'):
+        if requirement not in text:errors.append('Installer boundary missing: '+requirement)
+    for forbidden in ('[UninstallDelete]','[Registry]','[Run]'):
+        if forbidden in text:errors.append('Unexpected installer side effects: '+forbidden)
+    if 'Parameters: "-H 127.0.0.1 -P 15379 kill-server"' not in text:errors.append('Uninstall must target only the private ADB server')
 if errors:
     print('\n'.join(errors));sys.exit(1)
 print(json.dumps({'status':'PASS','checks':'source secret scan, Android permissions/one projection, local credential gates, manual native CI'},indent=2))

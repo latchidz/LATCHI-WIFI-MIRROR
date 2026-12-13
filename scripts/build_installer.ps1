@@ -1,0 +1,43 @@
+param([Parameter(Mandatory=$true)][string]$SourceDirectory)
+$ErrorActionPreference='Stop'
+$Root=Split-Path -Parent $PSScriptRoot
+Set-Location $Root
+$Config=Get-Content (Join-Path $Root 'packaging\installer-source.json') -Raw -Encoding utf8 | ConvertFrom-Json
+$Payload=Join-Path $SourceDirectory $Config.payload_file
+if (-not (Test-Path -LiteralPath $Payload)) { throw 'Pinned successful receiver ZIP is missing' }
+if ((Get-FileHash -LiteralPath $Payload -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Config.payload_sha256) { throw 'Receiver ZIP is not the exact verified candidate' }
+$Stage=Join-Path $env:RUNNER_TEMP 'wifi-mirror-setup-payload'
+New-Item -ItemType Directory -Force $Stage | Out-Null
+Expand-Archive -LiteralPath $Payload -DestinationPath $Stage -Force
+$Original=Get-Content (Join-Path $Stage 'BUILD-PROVENANCE.json') -Raw -Encoding utf8 | ConvertFrom-Json
+if ($Original.source -ne $Config.receiver_source_commit) { throw 'Receiver provenance mismatch' }
+foreach ($Name in @('LATCHI-WiFi-Mirror.exe','tools\adb.exe','tools\AdbWinApi.dll','tools\AdbWinUsbApi.dll','tools\NOTICE.txt')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $Stage $Name))) { throw "Required payload file missing: $Name" }
+}
+$InstallerCompiler=Join-Path $env:RUNNER_TEMP 'wifi-mirror-inno-compiler.exe'
+Invoke-WebRequest -Uri $Config.compiler_url -OutFile $InstallerCompiler
+if ((Get-FileHash -LiteralPath $InstallerCompiler -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Config.compiler_sha256) { throw 'Pinned official installer compiler checksum mismatch' }
+$CompilerHome=Join-Path $env:RUNNER_TEMP 'wifi-mirror-inno-compiler'
+$CompilerInstall=Start-Process -FilePath $InstallerCompiler -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /TASKS="" /DIR="{0}"' -f $CompilerHome) -Wait -PassThru
+if ($CompilerInstall.ExitCode -ne 0) { throw 'Installer compiler setup failed on CI runner' }
+$Iscc=Join-Path $CompilerHome 'ISCC.exe'
+if (-not (Test-Path -LiteralPath $Iscc)) { throw 'Pinned compiler executable not found' }
+$Out=Join-Path $Root 'artifacts'
+New-Item -ItemType Directory -Force $Out | Out-Null
+Copy-Item -LiteralPath (Join-Path $Root 'packaging\INSTALLER-README-AR.txt') -Destination $Stage
+$Licenses=Join-Path $Stage 'licenses'
+New-Item -ItemType Directory -Force $Licenses | Out-Null
+Copy-Item -LiteralPath (Join-Path $CompilerHome 'License.txt') -Destination (Join-Path $Licenses 'INNO-SETUP-LICENSE.txt')
+$Source=git rev-parse HEAD
+$Provenance=@{ kind='installer-wrapper-only'; installer_source=$Source; receiver_source=$Config.receiver_source_commit; receiver_ci_run=$Config.payload_run_id; exact_receiver_zip_sha256=$Config.payload_sha256; inno_version=$Config.compiler_version; inno_download_sha256=$Config.compiler_sha256; installer_arch='native x64'; receiver_arch='x64'; scope='per-user, no elevation required by default, no Android rebuild'; Win8_runtime_tested=$false; Win81_runtime_tested=$false; av_synchronization_complete=$false }
+$Provenance | ConvertTo-Json | Out-File (Join-Path $Stage 'INSTALLER-PROVENANCE.json') -Encoding utf8
+$Provenance | ConvertTo-Json | Out-File (Join-Path $Out 'INSTALLER-PROVENANCE.json') -Encoding utf8
+& $Iscc "/DStageDir=$Stage" "/DInstallerOutputDir=$Out" (Join-Path $Root 'packaging\wifi-mirror.iss')
+if ($LASTEXITCODE -ne 0) { throw 'Native x64 installer compilation failed' }
+$Setup=Join-Path $Out 'LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha1-Setup.exe'
+if (-not (Test-Path -LiteralPath $Setup)) { throw 'Compiled Setup.exe missing' }
+& (Join-Path $PSScriptRoot 'test_windows_installer.ps1') -Setup $Setup -PayloadDirectory $Stage -Report (Join-Path $Out 'installer-smoke.json')
+if ($LASTEXITCODE -ne 0) { throw 'Install/launch/uninstall smoke failed' }
+$Hash=(Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
+"$Hash  $([IO.Path]::GetFileName($Setup))" | Out-File (Join-Path $Out 'SHA256SUMS-Setup.txt') -Encoding ascii
+Write-Host "PASS complete native-x64 Setup.exe, bytes $((Get-Item -LiteralPath $Setup).Length). Win8/8.1 real runtime remains untested."

@@ -1,0 +1,11 @@
+{
+  "payload_run_id": 49158228962,
+  "payload_artifact_name": "LATCHI-WiFi-Mirror-Windows-x64-alpha",
+  "payload_file": "LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha1.zip",
+  "payload_sha256": "661818e73b776119e833042ef2d0345937a33bb37fdca43d4e23855d208d4c39",
+  "receiver_source_commit": "42bd5763d0f2d814e684e0e98f75cbfb840f553c",
+  "compiler_version": "7.1.1",
+  "compiler_url": "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe",
+  "compiler_sha256": "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0",
+  "scope": "Installer packaging only. Reuse the exact previously tested receiver and tools; do not rebuild Android or modify older projects."
+}

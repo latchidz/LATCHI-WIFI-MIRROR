@@ -1,0 +1,41 @@
+name: Personal Windows x64 EXE installer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: latchi-wifi-windows-installer
+  cancel-in-progress: false
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Guard isolated project source
+        shell: pwsh
+        run: python scripts/source_guard.py
+      - name: Reuse exact successful receiver artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LATCHI-WiFi-Mirror-Windows-x64-alpha
+          run-id: 49158228962
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/wifi-mirror-installer-source
+      - name: Build native x64 setup and test install, launch and uninstall
+        shell: pwsh
+        run: ./scripts/build_installer.ps1 -SourceDirectory "${{ runner.temp }}/wifi-mirror-installer-source"
+      - name: Preserve EXE and installer evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: LATCHI-WiFi-Mirror-Windows-x64-Setup-alpha
+          path: |
+            artifacts/*-Setup.exe
+            artifacts/SHA256SUMS-Setup.txt
+            artifacts/INSTALLER-PROVENANCE.json
+            artifacts/installer-smoke.json
+          retention-days: 7
+          if-no-files-found: error
