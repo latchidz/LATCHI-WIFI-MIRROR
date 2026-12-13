@@ -3,15 +3,18 @@
 #include "video.hpp"
 #include "audio.hpp"
 #include <xinput.h>
+#include <deque>
+#include <condition_variable>
 namespace lwm {
 class Session {
     Adb& adb_;Renderer& renderer_;std::string serial_,token_,inputName_,guardName_;
     Socket coordinator_,video_,audio_,input_;
     std::atomic<bool> running_{true},inputReady_{false},controlAllowed_{false};
     std::atomic<int> screenW_{0},screenH_{0};std::mutex inputMutex_;Handle helper_;
-    std::vector<int> ports_;std::thread videoThread_,audioThread_,padThread_;std::atomic<uint64_t> frames_{0};
+    std::mutex queueMutex_;std::condition_variable queueChanged_;std::deque<std::vector<uint8_t>> inputQueue_;
+    std::vector<int> ports_;std::thread videoThread_,audioThread_,padThread_,inputWriter_;std::atomic<uint64_t> frames_{0};
     int addForward(const std::string& name);
-    void videoLoop();void audioLoop();void inputStart();void padLoop();void packet(const std::vector<uint8_t>& bytes);
+    void videoLoop();void audioLoop();void inputStart();void inputWriteLoop();void padLoop();void packet(const std::vector<uint8_t>& bytes);
 public:
     std::function<void(const std::wstring&)> status;
     std::atomic<bool> pcControl{true};

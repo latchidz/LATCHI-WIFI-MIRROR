@@ -15,7 +15,7 @@ public final class InputBridge {
     private static volatile boolean running=true;
     private static volatile LocalServerSocket server;private static volatile LocalSocket input;
     private final Object manager;private final Method inject;
-    private long downTime;private boolean touching;private float lastX,lastY;
+    private long downTime;private boolean touching,inputRejected=false;private float lastX,lastY;
     private final Set<Integer> keys=new HashSet<>();private final Map<Integer,FileDescriptor> pads=new HashMap<>();
     private static final byte[] GAMEPAD_DESC={
         0x05,0x01,0x09,0x05,(byte)0xa1,0x01,
@@ -33,7 +33,7 @@ public final class InputBridge {
         }
         if(m==null||method==null)throw new ReflectiveOperationException("Input injection API unavailable on this firmware");manager=m;inject=method;
     }
-    private boolean send(InputEvent event){try{Object answer=inject.invoke(manager,event,0);return !(answer instanceof Boolean)||((Boolean)answer);}catch(ReflectiveOperationException|SecurityException e){return false;}}
+    private boolean send(InputEvent event){try{Object answer=inject.invoke(manager,event,0);boolean ok=!(answer instanceof Boolean)||((Boolean)answer);if(!ok)inputRejected=true;return ok;}catch(ReflectiveOperationException|SecurityException e){inputRejected=true;return false;}}
     private void key(int action,int code,int meta){if(action!=0&&action!=1)return;if(code<1||code>400)return;long now=SystemClock.uptimeMillis();KeyEvent event=new KeyEvent(now,now,action,code,0,meta,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD);if(send(event)){if(action==0)keys.add(code);else keys.remove(code);}}
     private void touch(int action,int nx,int ny,int width,int height){
         if((action!=0&&action!=1&&action!=2)||width<=0||height<=0||width>16384||height>16384)return;
@@ -94,7 +94,7 @@ public final class InputBridge {
             Thread watcher=new Thread(()->{try{while(lifetime.getInputStream().read()!=-1){} }catch(IOException ignored){}finally{running=false;close(server);close(input);}},"LWM input lifetime");watcher.setDaemon(true);watcher.start();
             System.out.println("LATCHI input bridge ready");
             input=server.accept();if(input.getPeerCredentials().getUid()!=2000)throw new IOException("Invalid input peer");input.setSoTimeout(6000);DataInputStream in=new DataInputStream(input.getInputStream());if(in.readInt()!=Wire.MAGIC||!Wire.same(Wire.readString(in),token))throw new IOException("Input session mismatch");input.setSoTimeout(0);DataOutputStream ready=new DataOutputStream(input.getOutputStream());ready.writeInt(Wire.MAGIC);ready.writeInt(1);ready.flush();
-            while(running){int n=in.readInt();if(n<1||n>1024)throw new IOException("Input packet exceeds bound");byte[] p=new byte[n];in.readFully(p);try{bridge.command(p);}catch(ErrnoException e){System.err.println("LATCHI gamepad unavailable under this device policy");}}
+            while(running){int n=in.readInt();if(n<1||n>1024)throw new IOException("Input packet exceeds bound");byte[] p=new byte[n];in.readFully(p);try{bridge.command(p);if(bridge.inputRejected)throw new IOException("Device policy rejected authorized injection");}catch(ErrnoException e){System.err.println("LATCHI gamepad unavailable under this device policy");}}
         }catch(Exception e){System.err.println("LATCHI input ended: "+e.getClass().getSimpleName());}
         finally{running=false;if(bridge!=null)bridge.release();close(input);close(server);close(guard);}
     }

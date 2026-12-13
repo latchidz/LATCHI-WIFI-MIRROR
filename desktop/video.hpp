@@ -16,6 +16,7 @@ class Renderer {
     void configureProcessor(UINT w,UINT h);void gdi(IMFSample* sample,int w,int h);
 public:
     explicit Renderer(HWND window);~Renderer()=default;
+    HWND window()const{return window_;}
     ID3D11Device* device()const{return software_?nullptr:device_.Get();}
     void forceSoftware(){software_=true;}
     bool software()const{return software_;}
