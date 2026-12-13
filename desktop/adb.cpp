@@ -1,4 +1,5 @@
 #include "adb.hpp"
+#include "tls_probe.hpp"
 #include <shlobj.h>
 #include <sddl.h>
 #include <bcrypt.h>
@@ -19,34 +20,37 @@ Adb::Adb(){binary_=exeDirectory()+L"\\tools\\adb.exe";wchar_t p[MAX_PATH];if(FAI
 void Adb::initialize(){
     if(GetFileAttributesW(binary_.c_str())==INVALID_FILE_ATTRIBUTES)throw std::runtime_error("Packaged tools/adb.exe is missing; extract the complete receiver package");
     SetEnvironmentVariableW(L"ANDROID_USER_HOME",(state_+L"\\android").c_str());SetEnvironmentVariableW(L"ADB_SERVER_SOCKET",L"tcp:127.0.0.1:15379");SetEnvironmentVariableW(L"ADB_MDNS",L"1");SetEnvironmentVariableW(L"ADB_MDNS_AUTO_CONNECT",L"adb-tls-connect");
-    auto version=run({"version"});if(version.code)throw std::runtime_error("ADB cannot start; Windows 8/8.1 may need official UCRT KB2999226");
+    auto version=run({"version"});if(version.code){std::ostringstream message;message<<"ADB cannot run (exit 0x"<<std::hex<<version.code<<"). Check official UCRT on Windows8/8.1; pairing is unavailable until this is fixed.";throw std::runtime_error(message.str());}
     auto start=run({"start-server"},{},10000);if(start.code)throw std::runtime_error("Private loopback ADB server failed to start");
 }
-static std::wstring commandLine(const std::wstring& binary,const std::vector<std::string>& args){std::wstring s=quote(binary);for(const auto&a:args){s+=L" ";s+=quote(wide(a));}return s;}
-CommandResult Adb::run(const std::vector<std::string>& args,const std::string& input,DWORD timeoutMs)const{
-    SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};HANDLE outR=nullptr,outW=nullptr,inR=nullptr,inW=nullptr;
-    if(!CreatePipe(&outR,&outW,&sa,0))throw std::runtime_error("Cannot create child output pipe");Handle readOut(outR),writeOut(outW);
-    if(!CreatePipe(&inR,&inW,&sa,0))throw std::runtime_error("Cannot create child input pipe");Handle readIn(inR),writeIn(inW);SetHandleInformation(readOut.value,HANDLE_FLAG_INHERIT,0);SetHandleInformation(writeIn.value,HANDLE_FLAG_INHERIT,0);
-    STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=readIn.value;si.hStdOutput=writeOut.value;si.hStdError=writeOut.value;PROCESS_INFORMATION pi{};
-    auto cmd=commandLine(binary_,args);if(!CreateProcessW(binary_.c_str(),&cmd[0],nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi))throw std::runtime_error("ADB process launch failed");Handle process(pi.hProcess),thread(pi.hThread);writeOut.reset();readIn.reset();
-    if(!input.empty()){DWORD written=0;WriteFile(writeIn.value,input.data(),DWORD(input.size()),&written,nullptr);}writeIn.reset();
-    CommandResult result;ULONGLONG begin=GetTickCount64();
-    for(;;){DWORD available=0;if(PeekNamedPipe(readOut.value,nullptr,0,nullptr,&available,nullptr)&&available){char b[4096];DWORD n=0;if(ReadFile(readOut.value,b,std::min<DWORD>(available,sizeof(b)),&n,nullptr)&&n&&result.output.size()<256*1024)result.output.append(b,std::min<size_t>(n,256*1024-result.output.size()));if(GetTickCount64()-begin>timeoutMs){result.timeout=true;TerminateProcess(process.value,124);WaitForSingleObject(process.value,1500);break;}continue;}
-        if(WaitForSingleObject(process.value,20)==WAIT_OBJECT_0)break;if(GetTickCount64()-begin>timeoutMs){result.timeout=true;TerminateProcess(process.value,124);WaitForSingleObject(process.value,1500);break;}}
-    GetExitCodeProcess(process.value,&result.code);if(result.timeout)result.code=124;return result;
-}
+CommandResult Adb::run(const std::vector<std::string>& args,const std::string& input,DWORD timeoutMs)const{return runCommand(binary_,args,input,timeoutMs);}
 Handle Adb::spawn(const std::vector<std::string>& args)const{
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};Handle nullFile(CreateFileW(L"NUL",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr));if(!nullFile)throw std::runtime_error("Null device unavailable");
-    STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=nullFile.value;si.hStdOutput=nullFile.value;si.hStdError=nullFile.value;PROCESS_INFORMATION pi{};auto cmd=commandLine(binary_,args);
-    if(!CreateProcessW(binary_.c_str(),&cmd[0],nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi))throw std::runtime_error("Input helper launch failed");CloseHandle(pi.hThread);return Handle(pi.hProcess);
+    ChildHandles child({nullFile.value},nullFile.value,nullFile.value);PROCESS_INFORMATION pi{};auto cmd=childCommand(binary_,args);
+    if(!CreateProcessW(binary_.c_str(),&cmd[0],nullptr,nullptr,TRUE,CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,nullptr,&child.info.StartupInfo,&pi))throw std::runtime_error("Input helper launch failed");CloseHandle(pi.hThread);return Handle(pi.hProcess);
 }
-std::vector<std::string> Adb::wirelessDevices()const{auto r=run({"devices","-l"});std::vector<std::string> out;if(r.code)return out;auto discovery=run({"mdns","services"});auto services=parse_mdns(discovery.output);std::set<std::string> tls;for(const auto&s:services)if(s.type=="_adb-tls-connect._tcp")tls.insert(s.address);std::istringstream lines(r.output);std::string line;while(std::getline(lines,line)){std::istringstream row(line);std::string serial,state;row>>serial>>state;if(state!="device"||serial.size()>200)continue;if(serial.find("_adb-tls-connect._tcp")!=std::string::npos||(ipv4_port(serial)&&tls.count(serial)))out.push_back(serial);if(out.size()==16)break;}return out;}
-std::string Adb::identity(const std::string& serial)const{auto r=run({"-s",serial,"shell","getprop","ro.serialno"});auto s=trim(r.output);if(r.code||s.empty()||s.size()>128||!std::all_of(s.begin(),s.end(),[](char c){return std::isalnum(static_cast<unsigned char>(c))||c=='-'||c=='_';}))return {};return s;}
+std::vector<std::string> Adb::wirelessDevices(const std::vector<MdnsService>& services)const{auto r=run({"devices","-l"});std::vector<std::string> out;if(r.code)return out;std::set<std::string> tls;for(const auto&s:services)if(s.type=="_adb-tls-connect._tcp")tls.insert(s.address);std::istringstream lines(r.output);std::string line;while(std::getline(lines,line)){std::istringstream row(line);std::string serial,state;row>>serial>>state;if(state!="device"||serial.size()>200)continue;if(tls_service_serial(serial)||(ipv4_port(serial)&&(tls.count(serial)||serial==manualEndpoint_)))out.push_back(serial);if(out.size()==16)break;}return out;}
+CommandResult Adb::connectManual(const std::string& endpoint){
+    if(!debug_endpoint(endpoint))throw std::runtime_error("Use the private IPv4:port from official Wireless debugging, not legacy 5555");
+    const size_t colon=endpoint.find(':');const auto probe=probeAdbTls(endpoint.substr(0,colon),std::stoi(endpoint.substr(colon+1)));
+    if(probe==TlsProbe::Legacy)throw std::runtime_error("Rejected a plain/legacy ADB service. Use the main Wireless debugging TLS port, not a USB/tcpip port.");
+    if(probe==TlsProbe::Timeout)throw std::runtime_error("Wireless TLS endpoint timed out. Recheck the current main debugging IP and port; pairing uses a different port.");
+    if(probe!=TlsProbe::Required)throw std::runtime_error("No Android Wireless debugging TLS response at that address. Recheck the main IP:port and network reachability.");
+    auto result=run({"connect",endpoint},{},6000);
+    if(!result.timeout&&result.code==0&&(result.output.find("connected to ")!=std::string::npos||result.output.find("already connected to ")!=std::string::npos))manualEndpoint_=endpoint;
+    return result;
+}
+std::string Adb::savedEndpoint()const{wchar_t b[64]{};GetPrivateProfileStringW(L"pairing",L"endpoint",L"",b,64,(state_+L"\\preferences.ini").c_str());auto s=utf8(b);return debug_endpoint(s)?s:std::string();}
+std::string Adb::identity(const std::string& serial)const{auto r=run({"-s",serial,"shell","getprop","ro.serialno"},{},2000);auto s=trim(r.output);if(r.code||s.empty()||s.size()>128||!std::all_of(s.begin(),s.end(),[](char c){return std::isalnum(static_cast<unsigned char>(c))||c=='-'||c=='_';}))return {};return s;}
 int Adb::forward(const std::string& serial,const std::string& endpoint)const{
     if(endpoint!="latchi_wifi_coordinator_v1"&&(endpoint.size()>64||endpoint.rfind("lwm_",0)!=0||!std::all_of(endpoint.begin(),endpoint.end(),[](char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_';})))throw std::runtime_error("Invalid local endpoint");
     auto r=run({"-s",serial,"forward","tcp:0","localabstract:"+endpoint});auto s=trim(r.output);if(r.code||s.empty()||s.size()>5||!std::all_of(s.begin(),s.end(),[](char c){return c>='0'&&c<='9';}))throw std::runtime_error("ADB forward could not be created");int port=std::stoi(s);if(port<=0||port>65535)throw std::runtime_error("Invalid forwarded port");return port;
 }
 void Adb::removeForward(const std::string& serial,int port)const{if(port>0)try{run({"-s",serial,"forward","--remove","tcp:"+std::to_string(port)},{},2000);}catch(const std::exception&){} }
 std::string Adb::remembered()const{wchar_t b[256];GetPrivateProfileStringW(L"pairing",L"phone",L"",b,256,(state_+L"\\preferences.ini").c_str());return utf8(b);}
-void Adb::remember(const std::string& stable)const{if(!stable.empty()&&stable.size()<128)WritePrivateProfileStringW(L"pairing",L"phone",wide(stable).c_str(),(state_+L"\\preferences.ini").c_str());}
+void Adb::remember(const std::string& stable,const std::string& endpoint)const{
+    if(stable.empty()||stable.size()>=128)return;
+    auto prefs=state_+L"\\preferences.ini";WritePrivateProfileStringW(L"pairing",L"phone",wide(stable).c_str(),prefs.c_str());
+    WritePrivateProfileStringW(L"pairing",L"endpoint",debug_endpoint(endpoint)?wide(endpoint).c_str():L"",prefs.c_str());
+}
 }

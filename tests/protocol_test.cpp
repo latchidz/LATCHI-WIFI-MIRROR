@@ -1,4 +1,5 @@
 #include "../common/protocol.hpp"
+#include "../common/adb_tls.hpp"
 #include <iostream>
 #include <random>
 #include <cassert>
@@ -21,5 +22,17 @@ int main(){
  auto records=parse_mdns(mdns);assert(records.size()==3);assert(pairing_endpoint(records,"studio-LATCHIabc123")=="192.168.1.12:43210");assert(pairing_endpoint(records,"studio-not-mine").empty());
  assert(!ipv4_port("127.0.0.1:1234")&&!ipv4_port("192.168.1.5:70000")&&!ipv4_port("999.1.1.1:1234")&&!ipv4_port("8.8.8.8:33333"));
  auto fq=parse_mdns("studio-LATCHIabc123._adb-tls-pairing._tcp. _adb-tls-pairing._tcp. 192.168.1.5:33333\n");assert(pairing_endpoint(fq,"studio-LATCHIabc123")=="192.168.1.5:33333");
+ assert(pairing_code("012345")&&!pairing_code("12345")&&!pairing_code("1234567")&&!pairing_code("12;456"));
+ assert(debug_endpoint("192.168.1.5:37123")&&!debug_endpoint("192.168.1.5:5555")&&!debug_endpoint("8.8.8.8:37123"));
+ assert(same_private_host("192.168.1.5:37123","192.168.1.5:39100")&&!same_private_host("192.168.1.5:37123","192.168.1.6:39100"));
+ auto domain=parse_mdns("studio-LATCHIabc123._adb-tls-pairing._tcp.local. _adb-tls-pairing._tcp.local. 192.168.1.5:37123\n");assert(pairing_endpoint(domain,"studio-LATCHIabc123")=="192.168.1.5:37123");
+ auto folded=parse_mdns("STUDIO-LATCHIABC123._adb-tls-pairing._tcp.local. _ADB-TLS-PAIRING._TCP. 192.168.1.5:37123\n");
+ assert(pairing_endpoint(folded,"studio-LATCHIabc123")=="192.168.1.5:37123");assert(pairing_endpoint(folded,"studio-LATCHIabc124").empty());
+ assert(!ipv4_port("192.168.001.5:1234")&&!ipv4_port("192.168.1.5:01234")&&!debug_endpoint("192.168.1.5:05555"));
+ assert(tls_service_serial("adb-phone._adb-tls-connect._tcp.local.")&&!tls_service_serial("adb-phone._adb-tls-connect._tcp.evil"));
+ assert(tls_endpoint_for_serial("other._adb-tls-connect._tcp.local.",records)=="192.168.1.12:40000");
+ auto probe=adbProbeHello();assert(adbLittle(probe.data())==0x4e584e43&&adbLittle(probe.data()+12)==7);
+ std::array<uint8_t,24> reply{};adbLittle(reply.data(),0x534c5453);adbLittle(reply.data()+4,0x01000000);adbLittle(reply.data()+20,0x534c5453^0xffffffffu);
+ assert(adbTlsReply(reply.data(),24)==AdbTlsReply::Required);reply[20]^=1;assert(adbTlsReply(reply.data(),24)==AdbTlsReply::Invalid);assert(adbTlsReply(reply.data(),23)==AdbTlsReply::Invalid);
  std::cout<<"PASS: wire golden vector, 10000 round trips, malformed bounds, geometry and exact QR-service matching\n";
 }

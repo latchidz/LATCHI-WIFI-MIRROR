@@ -22,3 +22,11 @@ No upload/telemetry, internet relay, open LAN screen server, silent new-host pai
 ## Honest residual risks
 
 ADB is intentionally powerful and the paired PC account must be trusted. Any other process running as the same PC user can generally access that user's ADB keys and local ADB server. App-data ACLs reduce cross-user exposure but do not defeat same-user malware. The app makes no unsupported encryption-at-rest claim for the ADB private key. ColorOS and future Android hidden input APIs can reject injection; report that without recommending a security-ROM workaround. Win8 itself is end-of-life and this app does not make the OS secure or supported again.
+
+## Alpha2 official pairing fallback
+
+Official QR and six-digit pairing both remain available. The code enters ADB through bounded stdin, never command-line arguments. A manual main debugging endpoint is separate from the pairing endpoint. Only private IPv4 endpoints are accepted; the legacy 5555 endpoint and plain CNXN/AUTH responses are rejected. The STLS preflight is not authentication or a replacement TLS implementation: it exchanges no key/code/shell request, and official ADB still verifies trust. Neither `adb tcpip` nor trust/consent bypass is implemented.
+
+The remembered endpoint is saved only with the successfully displayed phone identity and is re-probed before reconnect. The ADB server auto-connect allowlist is TLS-only. Local summaries contain static stage/error categories, not raw ADB stdout, phone serials, IP endpoints or pairing/session secrets. They require a user action to copy and have no upload path.
+
+An in-place Setup update can stop only private ADB loopback port 15379. It executes an existing helper only when its SHA256 exactly equals the official helper just verified by native CI; it does not execute an arbitrary `tools/adb.exe` from a chosen directory, touch port5037, revoke pairing or alter the firewall. CI tests reinstall with that private daemon running and preserves app state.

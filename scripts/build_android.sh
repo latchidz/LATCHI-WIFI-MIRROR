@@ -2,6 +2,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 python3 "$ROOT/scripts/source_guard.py"
+TESTS="${CM_BUILD_DIR:-$ROOT}/.local/regression-tests"
+mkdir -p "$TESTS"
+javac -encoding UTF-8 --release 11 -d "$TESTS" "$ROOT/android/app/src/main/java/dz/latchi/wifimirror/CaptureFlow.java" "$ROOT/android/app/src/main/java/dz/latchi/wifimirror/Wire.java" "$ROOT/tests/CaptureFlowTest.java" "$ROOT/tests/WireTest.java"
+java -cp "$TESTS" CaptureFlowTest
+java -cp "$TESTS" WireTest
 : "${LWM_KEYSTORE_B64:?Encrypted Codemagic signing variable is required}"
 : "${LWM_STORE_PASSWORD:?Encrypted Codemagic signing variable is required}"
 : "${LWM_KEY_PASSWORD:?Encrypted Codemagic signing variable is required}"
@@ -30,7 +35,7 @@ cd "$ROOT/android"
 APK="$ROOT/android/app/build/outputs/apk/release/app-release.apk"
 test -f "$APK"
 mkdir -p "$ROOT/artifacts"
-cp "$APK" "$ROOT/artifacts/LATCHI-WiFi-Mirror-Android-v0.1.0-alpha1.apk"
+cp "$APK" "$ROOT/artifacts/LATCHI-WiFi-Mirror-Android-v0.1.0-alpha2.apk"
 python3 - "$ROOT/artifacts" <<'PY'
 import pathlib,hashlib,sys
 p=next(pathlib.Path(sys.argv[1]).glob('*.apk'))

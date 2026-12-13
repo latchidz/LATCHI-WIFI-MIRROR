@@ -36,6 +36,15 @@ if installer.exists():
     for forbidden in ('[UninstallDelete]','[Registry]','[Run]'):
         if forbidden in text:errors.append('Unexpected installer side effects: '+forbidden)
     if 'Parameters: "-H 127.0.0.1 -P 15379 kill-server"' not in text:errors.append('Uninstall must target only the private ADB server')
+# Alpha2 must ship both pairing methods and matching coordinator versions.
+main=(root/'desktop/main.cpp').read_text(encoding='utf-8')
+resources=(root/'desktop/pairing.rc').read_text(encoding='utf-8')
+for required in ('IDD_PAIR_CODE','IDD_QR_PAIR','IDD_DIRECT_CONNECT','IDD_DIAGNOSTICS'):
+    if required not in resources or required not in main:errors.append('Missing pairing/diagnostic UI: '+required)
+if 'probeAdbTls(' not in (root/'desktop/adb.cpp').read_text():errors.append('Manual endpoints must pass TLS preflight')
+if 'coordinator_.integer(4)' not in (root/'desktop/session.cpp').read_text():errors.append('Missing first-presented-frame acknowledgment')
+if 'kVersion = 2' not in (root/'common/protocol.hpp').read_text() or 'VERSION=2' not in (root/'android/app/src/main/java/dz/latchi/wifimirror/Wire.java').read_text():errors.append('Coordinator version mismatch')
+if 'mac_mini_m2' not in (root/'codemagic.yaml').read_text():errors.append('Android must use the personal included M2 runner')
 if errors:
     print('\n'.join(errors));sys.exit(1)
 print(json.dumps({'status':'PASS','checks':'source secret scan, Android permissions/one projection, local credential gates, manual native CI'},indent=2))

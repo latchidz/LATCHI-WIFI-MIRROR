@@ -1,16 +1,21 @@
-param([Parameter(Mandatory=$true)][string]$SourceDirectory)
+param(
+  [Parameter(Mandatory=$true)][string]$SourceDirectory,
+  [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{64}$')][string]$PayloadSha256,
+  [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{40}$')][string]$ReceiverSourceCommit,
+  [Parameter(Mandatory=$true)][ValidatePattern('^[0-9]+$')][string]$ReceiverRunId
+)
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 $Config=Get-Content (Join-Path $Root 'packaging\installer-source.json') -Raw -Encoding utf8 | ConvertFrom-Json
 $Payload=Join-Path $SourceDirectory $Config.payload_file
-if (-not (Test-Path -LiteralPath $Payload)) { throw 'Pinned successful receiver ZIP is missing' }
-if ((Get-FileHash -LiteralPath $Payload -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Config.payload_sha256) { throw 'Receiver ZIP is not the exact verified candidate' }
+if (-not (Test-Path -LiteralPath $Payload)) { throw 'Explicitly verified alpha2 receiver ZIP is missing' }
+if ((Get-FileHash -LiteralPath $Payload -Algorithm SHA256).Hash.ToLowerInvariant() -ne $PayloadSha256) { throw 'Receiver ZIP is not the exact verified candidate' }
 $Stage=Join-Path $env:RUNNER_TEMP 'wifi-mirror-setup-payload'
 New-Item -ItemType Directory -Force $Stage | Out-Null
 Expand-Archive -LiteralPath $Payload -DestinationPath $Stage -Force
 $Original=Get-Content (Join-Path $Stage 'BUILD-PROVENANCE.json') -Raw -Encoding utf8 | ConvertFrom-Json
-if ($Original.source -ne $Config.receiver_source_commit) { throw 'Receiver provenance mismatch' }
+if ($Original.source -ne $ReceiverSourceCommit -or $Original.version -ne $Config.release_version) { throw 'Receiver source/version provenance mismatch; never relabel alpha1' }
 foreach ($Name in @('LATCHI-WiFi-Mirror.exe','tools\adb.exe','tools\AdbWinApi.dll','tools\AdbWinUsbApi.dll','tools\NOTICE.txt')) {
   if (-not (Test-Path -LiteralPath (Join-Path $Stage $Name))) { throw "Required payload file missing: $Name" }
 }
@@ -28,13 +33,14 @@ Copy-Item -LiteralPath (Join-Path $Root 'packaging\INSTALLER-README-AR.txt') -De
 $Licenses=Join-Path $Stage 'licenses'
 New-Item -ItemType Directory -Force $Licenses | Out-Null
 Copy-Item -LiteralPath (Join-Path $CompilerHome 'License.txt') -Destination (Join-Path $Licenses 'INNO-SETUP-LICENSE.txt')
+$ExistingAdbHash=(Get-FileHash -LiteralPath (Join-Path $Stage 'tools\adb.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
 $Source=git rev-parse HEAD
-$Provenance=@{ kind='installer-wrapper-only'; installer_source=$Source; receiver_source=$Config.receiver_source_commit; receiver_ci_run=$Config.payload_run_id; exact_receiver_zip_sha256=$Config.payload_sha256; inno_version=$Config.compiler_version; inno_download_sha256=$Config.compiler_sha256; installer_arch='native x64'; receiver_arch='x64'; scope='per-user, no elevation required by default, no Android rebuild'; Win8_runtime_tested=$false; Win81_runtime_tested=$false; av_synchronization_complete=$false }
+$Provenance=@{ kind='installer-wrapper-only'; version=$Config.release_version; installer_source=$Source; receiver_source=$ReceiverSourceCommit; receiver_ci_run=$ReceiverRunId; exact_receiver_zip_sha256=$PayloadSha256; official_adb_sha256=$ExistingAdbHash; inno_version=$Config.compiler_version; inno_download_sha256=$Config.compiler_sha256; installer_arch='native x64'; receiver_arch='x64'; scope='per-user, no elevation required by default, no Android rebuild'; Win8_runtime_tested=$false; Win81_runtime_tested=$false; av_synchronization_complete=$false }
 $Provenance | ConvertTo-Json | Out-File (Join-Path $Stage 'INSTALLER-PROVENANCE.json') -Encoding utf8
 $Provenance | ConvertTo-Json | Out-File (Join-Path $Out 'INSTALLER-PROVENANCE.json') -Encoding utf8
-& $Iscc "/DStageDir=$Stage" "/DInstallerOutputDir=$Out" (Join-Path $Root 'packaging\wifi-mirror.iss')
+& $Iscc "/DExistingAdbSha256=$ExistingAdbHash" "/DStageDir=$Stage" "/DInstallerOutputDir=$Out" (Join-Path $Root 'packaging\wifi-mirror.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Native x64 installer compilation failed' }
-$Setup=Join-Path $Out 'LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha1-Setup.exe'
+$Setup=Join-Path $Out 'LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha2-Setup.exe'
 if (-not (Test-Path -LiteralPath $Setup)) { throw 'Compiled Setup.exe missing' }
 & (Join-Path $PSScriptRoot 'test_windows_installer.ps1') -Setup $Setup -PayloadDirectory $Stage -Report (Join-Path $Out 'installer-smoke.json')
 if ($LASTEXITCODE -ne 0) { throw 'Install/launch/uninstall smoke failed' }

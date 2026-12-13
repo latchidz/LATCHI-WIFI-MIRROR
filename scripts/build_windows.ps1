@@ -22,7 +22,7 @@ cmake --build native-build --config Release --parallel 2
 if ($LASTEXITCODE -ne 0) { throw 'Native Windows compilation failed' }
 ctest --test-dir native-build -C Release --output-on-failure
 if ($LASTEXITCODE -ne 0) { throw 'Native protocol tests failed' }
-$Stage = Join-Path $Root 'artifacts\LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha1'
+$Stage = Join-Path $Root 'artifacts\LATCHI-WiFi-Mirror-Windows-x64-v0.1.0-alpha2'
 New-Item -ItemType Directory -Force "$Stage\tools" | Out-Null
 Copy-Item native-build\Release\LATCHI-WiFi-Mirror.exe "$Stage\LATCHI-WiFi-Mirror.exe"
 Copy-Item README-AR.md,README.md,THIRD-PARTY-NOTICES.txt $Stage
@@ -40,7 +40,7 @@ python -m pip install --disable-pip-version-check pefile==2024.8.26
 python scripts/audit_pe.py $Stage
 if ($LASTEXITCODE -ne 0) { throw 'PE audit failed' }
 $Source = git rev-parse HEAD
-@{ source=$Source; receiver_arch='x64'; toolset=$Toolset; sdk='runner-selected'; Win8_runtime_tested=$false; Win81_runtime_tested=$false; phase='alpha-build-not-device-certified' } | ConvertTo-Json | Out-File "$Stage\BUILD-PROVENANCE.json" -Encoding utf8
+@{ source=$Source; version='0.1.0-alpha2'; receiver_arch='x64'; toolset=$Toolset; sdk='runner-selected'; Win8_runtime_tested=$false; Win81_runtime_tested=$false; phase='alpha-build-not-device-certified' } | ConvertTo-Json | Out-File "$Stage\BUILD-PROVENANCE.json" -Encoding utf8
 & "$PSScriptRoot\test_windows_ui.ps1" -Executable "$Stage\LATCHI-WiFi-Mirror.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Native Windows UI smoke failed' }
 $Zip = "$Stage.zip"
@@ -48,3 +48,8 @@ Compress-Archive -Path "$Stage\*" -DestinationPath $Zip -Force
 $Hash=(Get-FileHash $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$Hash  $([IO.Path]::GetFileName($Zip))" | Out-File 'artifacts\SHA256SUMS-Windows.txt' -Encoding ascii
 Write-Host "Windows package bytes: $((Get-Item $Zip).Length)"
+
+# One native job builds and verifies the repaired receiver, then wraps those exact
+# bytes in Setup.exe; no second receiver compilation or duplicate CI run.
+& "$PSScriptRoot\build_installer.ps1" -SourceDirectory (Join-Path $Root 'artifacts') -PayloadSha256 $Hash -ReceiverSourceCommit $Source -ReceiverRunId $env:GITHUB_RUN_ID
+if ($LASTEXITCODE -ne 0) { throw 'Verified alpha2 installer build failed' }

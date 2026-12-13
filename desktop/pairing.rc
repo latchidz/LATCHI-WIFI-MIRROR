@@ -1,0 +1,55 @@
+#include <windows.h>
+#include "resource.h"
+#pragma code_page(65001)
+
+IDD_PAIR_CODE DIALOGEX 0, 0, 360, 258
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "إقران بالكود — LATCHI"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "على الهاتف: التصحيح اللاسلكي ← الإقران باستخدام رمز اقتران. أدخل البيانات من النافذة التي تظهر، ولا تغلقها قبل اكتمال الإقران.", -1, 12, 10, 336, 34, SS_RIGHT
+    LTEXT "عنوان IP:منفذ الاقتران من نافذة الكود", -1, 12, 49, 336, 13, SS_RIGHT
+    EDITTEXT IDC_PAIR_ADDRESS, 12, 65, 336, 20, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT "كود الاقتران الرسمي: 6 أرقام", -1, 12, 92, 336, 13, SS_RIGHT
+    EDITTEXT IDC_PAIR_CODE, 12, 108, 336, 20, ES_AUTOHSCROLL | ES_NUMBER | ES_PASSWORD | WS_TABSTOP
+    LTEXT "عنوان الاتصال من الصفحة الرئيسية (اختياري) — منفذ آخر، وليس منفذ الاقتران", -1, 12, 137, 336, 25, SS_RIGHT
+    EDITTEXT IDC_CONNECT_ADDRESS, 12, 165, 336, 20, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT "إذا تعطل mDNS، كتابة العنوانين تسمح بمحاولة الإقران والاتصال دون اكتشاف تلقائي. الكود لا يُحفظ ولا يدخل سجل التشخيص.", -1, 12, 191, 336, 29, SS_RIGHT
+    DEFPUSHBUTTON "إقران", IDOK, 181, 229, 80, 20
+    PUSHBUTTON "إلغاء", IDCANCEL, 268, 229, 80, 20
+END
+
+IDD_DIRECT_CONNECT DIALOGEX 0, 0, 360, 153
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "اتصال يدوي بهاتف مقترن — LATCHI"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "استعمل هذه الخطوة بعد نجاح الإقران الرسمي. من الصفحة الرئيسية للتصحيح اللاسلكي انسخ عنوان IP والمنفذ؛ لا تستخدم منفذ نافذة كود الاقتران.", -1, 12, 10, 336, 37, SS_RIGHT
+    EDITTEXT IDC_CONNECT_ADDRESS, 12, 56, 336, 20, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT "عنوان محلي فقط. لا يفعّل هذا الزر منفذ ADB القديم 5555، ولا يتجاوز الموافقة أو ثقة الهاتف.", -1, 12, 83, 336, 29, SS_RIGHT
+    DEFPUSHBUTTON "اتصال", IDOK, 181, 123, 80, 20
+    PUSHBUTTON "إلغاء", IDCANCEL, 268, 123, 80, 20
+END
+
+IDD_DIAGNOSTICS DIALOGEX 0, 0, 390, 238
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "تشخيص الاتصال — LATCHI"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "ملخص محلي: لا يتضمن كود الاقتران أو سر QR أو مفاتيح ADB. لا يُرفع تلقائيًا.", -1, 12, 10, 366, 26, SS_RIGHT
+    EDITTEXT IDC_DIAGNOSTICS_TEXT, 12, 42, 366, 155, ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
+    PUSHBUTTON "نسخ الملخص", IDC_COPY_DIAGNOSTICS, 171, 208, 100, 20
+    DEFPUSHBUTTON "إغلاق", IDCANCEL, 278, 208, 100, 20
+END
+
+IDD_QR_PAIR DIALOGEX 0, 0, 340, 337
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "إقران QR — LATCHI"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "امسح الرمز من ماسح التصحيح اللاسلكي في إعدادات Android، وليس تطبيق الكاميرا العادي.", -1, 12, 10, 316, 25, SS_RIGHT
+    CONTROL "", IDC_QR_IMAGE, "STATIC", SS_OWNERDRAW, 50, 40, 240, 210
+    LTEXT "", IDC_PAIR_HINT, 12, 256, 316, 45, SS_RIGHT
+    DEFPUSHBUTTON "بالكود بدل QR", IDOK, 105, 307, 116, 20
+    PUSHBUTTON "إغلاق QR", IDCANCEL, 228, 307, 100, 20
+END

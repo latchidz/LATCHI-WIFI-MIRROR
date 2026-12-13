@@ -42,14 +42,14 @@ final class SessionEndpoints implements Closeable {
         while(alive){LocalSocket client=null;boolean own=false;try{
             client=coordinator.accept();if(!shell(client)||!occupied.compareAndSet(false,true)){client.close();continue;}own=true;coordinatorClient=client;client.setSoTimeout(5000);
             DataInputStream in=new DataInputStream(client.getInputStream());DataOutputStream out=new DataOutputStream(client.getOutputStream());
-            if(in.readInt()!=Wire.MAGIC||in.readInt()!=Wire.VERSION)throw new IOException("Unsupported receiver");
+            if(in.readInt()!=Wire.MAGIC||in.readInt()!=Wire.VERSION){out.writeInt(Wire.MAGIC);out.writeInt(Wire.VERSION);out.flush();throw new IOException("Update both sender and receiver");}
             String pc=Wire.readString(in).replaceAll("[\\p{Cntrl}]","");if(pc.length()>80)pc=pc.substring(0,80);
             out.writeInt(Wire.MAGIC);out.writeInt(Wire.VERSION);Wire.writeString(out,token);Wire.writeString(out,video.name);Wire.writeString(out,audio.name);Wire.writeString(out,prefix+"_i");Wire.writeString(out,prefix+"_g");out.writeBoolean(controlAllowed);out.flush();
-            owner.setState("متصل بالحاسوب: "+pc+" • يمكنك فتح لعبتك الآن");
+            owner.receiver(true);
             client.setSoTimeout(30000);
-            while(alive){int command=in.readInt();if(command==1){out.writeInt(1);out.writeBoolean(controlAllowed);out.flush();}else if(command==2){main.post(()->owner.stopSelf());break;}else if(command==3){requestSync.run();}else throw new IOException("Unknown session command");}
+            while(alive){int command=in.readInt();if(command==1){out.writeInt(1);out.writeBoolean(controlAllowed);out.flush();}else if(command==2){main.post(()->owner.stopSelf());break;}else if(command==3){requestSync.run();}else if(command==4){owner.videoDisplayed();}else throw new IOException("Unknown session command");}
         }catch(IOException e){/* Disconnection is a normal lifecycle event; no tokens or endpoints logged. */}
-        finally {closeQuiet(client);if(own){coordinatorClient=null;occupied.set(false);closeGuards();video.disconnect();audio.disconnect();if(alive)owner.setState("البث جاهز • في انتظار إعادة اتصال الحاسوب المقترن");}}}
+        finally {closeQuiet(client);if(own){coordinatorClient=null;occupied.set(false);closeGuards();video.disconnect();audio.disconnect();if(alive)owner.receiver(false);}}}
     }
     private void acceptGuard(){
         while(alive){LocalSocket client=null;try{
@@ -82,8 +82,8 @@ final class SessionEndpoints implements Closeable {
         private void run(){while(running&&alive){LocalSocket socket=null;try{
             socket=server.accept();authenticate(socket);socket.setSendBufferSize(isVideo?128*1024:16*1024);socket.setSoTimeout(800);
             synchronized(this){if(!occupied.get())throw new IOException("No active session");client=socket;queue.clear();needsKey=isVideo;if(!isVideo&&config!=null)queue.offer(config);}
-            if(isVideo)requestSync.run();DataOutputStream out=new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(),16384));
-            while(running&&alive&&client==socket){Wire.Packet p=queue.poll(250,TimeUnit.MILLISECONDS);if(p!=null){p.write(out);out.flush();}}
+            if(isVideo)requestSync.run();boolean firstVideo=true;DataOutputStream out=new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(),16384));
+            while(running&&alive&&client==socket){Wire.Packet p=queue.poll(250,TimeUnit.MILLISECONDS);if(p!=null){p.write(out);out.flush();if(isVideo&&p.type==Wire.VIDEO&&firstVideo){firstVideo=false;owner.videoStarted();}}}
         }catch(IOException ignored){}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         finally{closeQuiet(socket);synchronized(this){if(client==socket)client=null;queue.clear();needsKey=isVideo;}}}}
         synchronized void disconnect(){LocalSocket c=client;client=null;queue.clear();needsKey=isVideo;closeQuiet(c);}

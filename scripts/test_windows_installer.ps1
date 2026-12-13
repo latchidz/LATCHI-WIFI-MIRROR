@@ -32,6 +32,12 @@ $State=Join-Path $env:LOCALAPPDATA 'LATCHI\WiFiMirror'
 New-Item -ItemType Directory -Force $State | Out-Null
 $Sentinel=Join-Path $State 'installer-ci-preserve-test.txt'
 [IO.File]::WriteAllText($Sentinel,'CI-only marker: uninstaller must not delete app state.')
+# The UI test deliberately leaves the private ADB daemon running. Reinstall the
+# same verified payload to exercise safe app-specific update/shutdown behavior.
+$Upgrade=Start-Process -FilePath $Setup -ArgumentList $InstallArguments -PassThru -Wait
+if ($Upgrade.ExitCode -ne 0) { throw "In-place upgrade with private ADB running failed: $($Upgrade.ExitCode)" }
+if ((Get-FileHash -LiteralPath $Receiver -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PayloadDirectory 'LATCHI-WiFi-Mirror.exe') -Algorithm SHA256).Hash) { throw 'Upgrade altered the exact receiver' }
+if (-not (Test-Path -LiteralPath $Sentinel)) { throw 'Upgrade removed app pairing-state sentinel' }
 $Uninstaller=Join-Path $Installed 'unins000.exe'
 Assert-X64 $Uninstaller
 $Process=Start-Process -FilePath $Uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
@@ -39,5 +45,5 @@ if ($Process.ExitCode -ne 0) { throw "Uninstall failed: $($Process.ExitCode)" }
 if (Test-Path -LiteralPath $Receiver) { throw 'Uninstall left the receiver executable' }
 if (Test-Path -LiteralPath (Join-Path $Installed 'tools\adb.exe')) { throw 'Uninstall left the running private ADB executable' }
 if (-not (Test-Path -LiteralPath $Sentinel)) { throw 'Uninstall removed protected user state' }
-@{ status='PASS'; host='GitHub windows-2022 runner only'; installer_x64=$true; installed_receiver_x64=$true; uninstaller_x64=$true; payload_files_hashed=$Count; exact_payload_preserved=$true; unicode_install_path=$true; UI_window_fullscreen_restore_close='PASS'; uninstall='PASS'; user_state_preserved=$true; Android_or_phone_tested=$false; Win8_runtime_tested=$false; Win81_runtime_tested=$false } | ConvertTo-Json | Out-File -LiteralPath $Report -Encoding utf8
+@{ status='PASS'; host='GitHub windows-2022 runner only'; installer_x64=$true; installed_receiver_x64=$true; uninstaller_x64=$true; payload_files_hashed=$Count; exact_payload_preserved=$true; unicode_install_path=$true; UI_window_fullscreen_restore_close='PASS'; in_place_upgrade_with_private_adb='PASS'; uninstall='PASS'; user_state_preserved=$true; Android_or_phone_tested=$false; Win8_runtime_tested=$false; Win81_runtime_tested=$false } | ConvertTo-Json | Out-File -LiteralPath $Report -Encoding utf8
 Write-Host 'PASS installer: native x64 Setup/receiver/uninstaller, exact payload, Unicode path, installed UI and uninstall preserving user state. No old-Windows/phone certification.'

@@ -1,4 +1,4 @@
-name: Native Windows x64 alpha
+name: Native Windows x64 alpha2 and EXE installer
 on:
   workflow_dispatch:
 permissions:
@@ -14,16 +14,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build, static compatibility audit and native smoke
+      - name: Build, native regressions, compatibility audit, dialogs and EXE installer
         shell: pwsh
         run: ./scripts/build_windows.ps1
-      - name: Preserve alpha package and evidence
+      - name: Preserve repaired alpha2 packages and evidence
         uses: actions/upload-artifact@v4
         with:
-          name: LATCHI-WiFi-Mirror-Windows-x64-alpha
+          name: LATCHI-WiFi-Mirror-Windows-x64-alpha2
           path: |
             artifacts/*.zip
-            artifacts/SHA256SUMS-Windows.txt
+            artifacts/*-Setup.exe
+            artifacts/SHA256SUMS-*.txt
+            artifacts/INSTALLER-PROVENANCE.json
+            artifacts/installer-smoke.json
             artifacts/**/pe-compatibility-audit.json
             artifacts/**/BUILD-PROVENANCE.json
           retention-days: 7

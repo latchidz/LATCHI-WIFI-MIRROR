@@ -7,7 +7,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 
 public final class Wire {
-    public static final int MAGIC=0x4c574d31, VERSION=1, MAX_VIDEO=4*1024*1024;
+    public static final int MAGIC=0x4c574d31, VERSION=2, MAX_VIDEO=4*1024*1024;
     public static final int VIDEO_CONFIG=1, VIDEO=2, AUDIO_CONFIG=3, AUDIO=4, KEY=1, DISCONTINUITY=2;
     private Wire() {}
     public static String token(int count) {

@@ -10,7 +10,7 @@
 
 namespace lwm {
 constexpr uint32_t kMagic = 0x4c574d31; // LWM1, network byte order
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2; // Coordinator v2 adds first-presented-frame acknowledgment.
 constexpr size_t kHeaderSize = 32;
 constexpr uint32_t kMaxVideo = 4 * 1024 * 1024;
 constexpr uint32_t kMaxAudio = 19200;
@@ -78,12 +78,19 @@ inline bool ipv4_port(const std::string& address) {
     auto ip=address.substr(0,c),port=address.substr(c+1); int dots=0,value=0,digits=0,first=-1;
     for(char ch:ip) {
         if(ch=='.') {if(!digits||value>255)return false;if(first<0)first=value;++dots;digits=0;value=0;}
-        else if(ch>='0'&&ch<='9') {if(++digits>3)return false;value=value*10+ch-'0';} else return false;
+        else if(ch>='0'&&ch<='9') {if(++digits>3||(digits>1&&value==0))return false;value=value*10+ch-'0';} else return false;
     }
     if(dots!=3||!digits||value>255||port.empty()||port.size()>5||first<=0||first==127||first>=224)return false;
     int octets[4]{}; char dot; std::istringstream parts(ip); parts>>octets[0]>>dot>>octets[1]>>dot>>octets[2]>>dot>>octets[3];
     bool local=octets[0]==10||(octets[0]==172&&octets[1]>=16&&octets[1]<=31)||(octets[0]==192&&octets[1]==168)||(octets[0]==169&&octets[1]==254);
+    if(port.size()>1&&port[0]=='0')return false;
     int p=0;for(char ch:port){if(ch<'0'||ch>'9')return false;p=p*10+ch-'0';}return local&&p>0&&p<=65535;
+}
+inline std::string dns_label(std::string name) {
+    for(char& c:name)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
+    while(!name.empty()&&name.back()=='.')name.pop_back();
+    const std::string local=".local";if(name.size()>local.size()&&name.compare(name.size()-local.size(),local.size(),local)==0)name.resize(name.size()-local.size());
+    return name;
 }
 inline std::vector<MdnsService> parse_mdns(const std::string& text) {
     if (text.size()>1024*1024) throw std::runtime_error("mDNS response exceeds bound");
@@ -91,19 +98,32 @@ inline std::vector<MdnsService> parse_mdns(const std::string& text) {
     while(std::getline(in,line)) {
         if(line.size()>2048)continue;
         std::istringstream row(line);MdnsService s;row>>s.name>>s.type>>s.address;
-        while(!s.type.empty()&&s.type.back()=='.')s.type.pop_back();
+        s.type=dns_label(s.type);
         if((s.type=="_adb-tls-pairing._tcp"||s.type=="_adb-tls-connect._tcp")&&ipv4_port(s.address)&&s.name.size()<128)out.push_back(s);
         if(out.size()>256)throw std::runtime_error("Too many discovery records");
     } return out;
 }
+inline bool pairing_code(const std::string& code){return code.size()==6&&std::all_of(code.begin(),code.end(),[](char c){return c>='0'&&c<='9';});}
+inline bool debug_endpoint(const std::string& address){return ipv4_port(address)&&address.substr(address.find(':')+1)!="5555";}
+inline bool same_private_host(const std::string& a,const std::string& b){return ipv4_port(a)&&ipv4_port(b)&&a.substr(0,a.find(':'))==b.substr(0,b.find(':'));}
+inline bool tls_service_serial(const std::string& serial){
+    const std::string name=dns_label(serial),suffix="._adb-tls-connect._tcp";
+    return name.size()>suffix.size()&&name.size()<200&&name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0;
+}
+inline std::string tls_endpoint_for_serial(const std::string& serial,const std::vector<MdnsService>& records){
+    if(debug_endpoint(serial))return serial;
+    if(!tls_service_serial(serial))return {};
+    const std::string key=dns_label(serial);
+    for(const auto& r:records)if(r.type=="_adb-tls-connect._tcp"){
+        const std::string name=dns_label(r.name);
+        if(key==name||key==name+"._adb-tls-connect._tcp")return r.address;
+    }return {};
+}
 inline std::string pairing_endpoint(const std::vector<MdnsService>& v,const std::string& exact) {
     if(!service_name(exact))return {};
-    for(const auto& s:v) {
-        std::string name=s.name;
-        const std::string suffix="._adb-tls-pairing._tcp";
-        if(!name.empty()&&name.back()=='.')name.pop_back();
+    for(const auto& s:v){std::string name=dns_label(s.name);const std::string suffix="._adb-tls-pairing._tcp";
         if(name.size()>suffix.size()&&name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0)name.resize(name.size()-suffix.size());
-        if(s.type=="_adb-tls-pairing._tcp"&&name==exact)return s.address;
-    } return {};
+        if(dns_label(s.type)=="_adb-tls-pairing._tcp"&&name==dns_label(exact))return s.address;}
+    return {};
 }
 } // namespace lwm

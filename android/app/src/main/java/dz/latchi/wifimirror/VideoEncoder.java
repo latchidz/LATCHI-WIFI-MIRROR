@@ -61,7 +61,7 @@ final class VideoEncoder implements AutoCloseable {
         if(codec==null)throw new IOException("No compatible AVC encoder",last);
         if(display==null){display=projection.createVirtualDisplay("LATCHI authorized screen",width,height,dpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,surface,null,callbackHandler);if(display==null)throw new IOException("Projection display unavailable");}
         else {display.resize(width,height,dpi);display.setSurface(surface);} // Never reuse a grant to create a second VirtualDisplay.
-        sync.set(true);
+        owner.captureReady();sync.set(true);
     }
     private byte[] bytes(ByteBuffer source){ByteBuffer b=source.duplicate();byte[] out=new byte[b.remaining()];b.get(out);return out;}
     private void config(MediaFormat f)throws IOException {
@@ -84,5 +84,5 @@ final class VideoEncoder implements AutoCloseable {
         }
     }catch(Exception e){if(running)owner.fail("تعذّر ترميز الشاشة: "+e.getClass().getSimpleName());}
     finally{if(display!=null){display.release();display=null;}if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();codec=null;}if(surface!=null){surface.release();surface=null;}}}
-    @Override public void close(){running=false;displays.unregisterDisplayListener(listener);if(thread!=null&&thread!=Thread.currentThread())try{thread.join(1500);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+    @Override public void close(){running=false;displays.unregisterDisplayListener(listener);if(thread!=null&&thread!=Thread.currentThread())try{thread.join();}catch(InterruptedException e){Thread.currentThread().interrupt();}}
 }

@@ -13,14 +13,14 @@ class Renderer {
     ComPtr<IDXGISwapChain> swap_;ComPtr<ID3D11Texture2D> back_;ComPtr<ID3D11RenderTargetView> rtv_;ComPtr<ID3D11VideoProcessorEnumerator> enumerator_;ComPtr<ID3D11VideoProcessor> processor_;
     UINT inW_=0,inH_=0,outW_=0,outH_=0;std::atomic<bool> software_{false};std::atomic<int> frameW_{0},frameH_{0};
     std::vector<uint8_t> pixels_;
-    void configureProcessor(UINT w,UINT h);void gdi(IMFSample* sample,int w,int h);
+    void configureProcessor(UINT w,UINT h);bool gdi(IMFSample* sample,int w,int h);
 public:
     explicit Renderer(HWND window);~Renderer()=default;
     HWND window()const{return window_;}
     ID3D11Device* device()const{return software_?nullptr:device_.Get();}
     void forceSoftware(){software_=true;}
     bool software()const{return software_;}
-    void resize();void clear();void draw(IMFSample* sample,int width,int height);
+    void resize();void clear();bool draw(IMFSample* sample,int width,int height);
     Rect viewport()const;
 };
 class Decoder {
@@ -30,6 +30,7 @@ class Decoder {
 public:
     std::function<void(const std::wstring&)> status;
     std::function<void()> requestSync;
+    std::function<void()> displayed;
     explicit Decoder(Renderer& renderer):renderer_(renderer){}
     void configure(const Header& header,const std::vector<uint8_t>& config);
     void feed(const Header& header,const std::vector<uint8_t>& data);

@@ -12,7 +12,7 @@ class Session {
     std::atomic<bool> running_{true},inputReady_{false},controlAllowed_{false};
     std::atomic<int> screenW_{0},screenH_{0};std::atomic<bool> refreshVideo_{false};std::atomic<uint64_t> inputReset_{0};Handle helper_;
     std::mutex queueMutex_;std::condition_variable queueChanged_;std::deque<std::vector<uint8_t>> inputQueue_;
-    std::vector<int> ports_;std::thread videoThread_,audioThread_,padThread_,inputWriter_;std::atomic<uint64_t> frames_{0};
+    int inputPort_=0;std::vector<int> ports_;std::thread videoThread_,audioThread_,padThread_,inputWriter_;std::atomic<uint64_t> frames_{0};
     int addForward(const std::string& name);
     void videoLoop();void audioLoop();void inputStart();void inputWriteLoop();void padLoop();void packet(const std::vector<uint8_t>& bytes);
 public:

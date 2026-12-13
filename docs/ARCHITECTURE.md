@@ -2,7 +2,7 @@
 
 ## Consent and discovery
 
-Windows creates a cryptographically random, 120-second QR with AOSP's `WIFI:T:ADB;S:studio-…;P:…;;` format. The owner scans it **in Android's Wireless debugging system UI**, not in an in-app scanner claiming to grant shell privileges. ADB mDNS resolves the exact requested pairing service; after official TLS pairing, known authorized phones may be rediscovered without typing IP/port/code. mDNS/client isolation or disabled wireless debugging can prevent reconnection.
+Windows creates a cryptographically random, 120-second QR with AOSP's `WIFI:T:ADB;S:studio-…;P:…;;` format. The owner scans it **in Android's Wireless debugging system UI**, not in an in-app scanner claiming to grant shell privileges. ADB mDNS resolves the exact requested pairing service; after official TLS pairing, known authorized phones may be rediscovered automatically. Alpha2 also accepts the official six-digit pairing code and a separate main debugging endpoint. Both supplied endpoints allow pairing/connection without mDNS; LAN isolation and disabled debugging can still prevent reachability. Manual endpoints are preflighted for STLS and plain/legacy ADB is rejected; only official ADB performs the TLS handshake/certificate trust.
 
 The Android app needs no raw Wi-Fi sockets: it uses AF_UNIX and official ADB forwards. Consequently this initial APK targets SDK35, runs on newer Android, and does not claim to request SDK37's LAN permission. Reassess permission/target rules before a target37 upgrade or adding direct TCP/UDP/NSD APIs.
 
@@ -27,3 +27,9 @@ PC mouse maps only into the fitted image; letterbox bars are not screen coordina
 ## Implementation vs verification
 
 This is a prototype architecture and source implementation, not evidence of correct Android17/ColorOS behavior or Win8/8.1 runtime success. Required device tests are in TESTING.md. TCP/TLS head-of-line blocking, Wi-Fi airtime, codec buffering and PC decode hardware still affect latency. No zero-delay claim is made.
+
+## Alpha2 lifecycle and observation
+
+The pure-Java CaptureFlow model owns consent/start/stop gates. Capture-ready, receiver handshake, first video bytes sent and a receiver first-presented-frame acknowledgment are distinct events. The coordinator is v2; both sides must be updated. The well-known coordinator socket name stays stable so a mismatched version can produce an update diagnostic. A first-frame acknowledgment is not a continuous display clock, measured latency or measured FPS. Cleanup joins codec/audio workers off the activity thread before allowing a fresh consent request.
+
+The native process runner restricts inherited handles, reads child output after process exit and bounds both output and time. Pairing codes are supplied on stdin, not command-line arguments or diagnostic output. The diagnostic snapshot is local and excludes raw ADB output, addresses, phone serials, QR/password data and session tokens.
