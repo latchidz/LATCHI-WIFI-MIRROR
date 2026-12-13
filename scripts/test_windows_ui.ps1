@@ -147,6 +147,10 @@ function Save-Preview([string]$Name) {
       $capture='window-client DC copy'
     }
     if(-not (Preview-HasTheme $bitmap)){throw 'UI preview is blank or lacks the real dark/teal native theme; do not accept or publish this visual test'}
+    foreach($id in $Ids){
+      $box=[LwmUi]::Bounds([LwmUi]::GetDlgItem($h,$id),$h);$corner=$bitmap.GetPixel($box.L+1,$box.T+1)
+      if($corner.R -gt 100 -or $corner.G -gt 120 -or $corner.B -gt 140){throw "Owner-drawn native button left an unpainted/bright corner: $id"}
+    }
     $bitmap.Save((Join-Path $ReportDirectory $Name),[System.Drawing.Imaging.ImageFormat]::Png)
     Write-Host "PASS actual native UI preview: $capture, nonempty colors and teal actions"
   } finally {$bitmap.Dispose()}
@@ -215,7 +219,7 @@ try {
   Command 109;Assert-Display 'WINDOWED / FIT' 'STRETCH'
   Close-Receiver
   if($ReportDirectory){
-    @{status='PASS';version='0.1.0-alpha3';host='windows-2022 CI, not owner hardware';native_buttons=9;nonoverlapping_responsive_layout='PASS'; actual_theme_pixels=if($ReportDirectory){'PASS'}else{'not captured in this invocation'};redraw_gdi_objects_before=$gdiBefore;redraw_gdi_objects_after=$gdiAfter;monitor_and_video_cover_fullscreen=$true;default_fullscreen_stretch=$true;windowed_aspect_fit=$true;original_aspect_alternative=$true;preference_survives_restart=$true;fullscreen_restore_cycles=3;F11_repeat_guard=$true;packaged_adb_ready=$true;loopback_only=$true;pairing_dialogs_and_secret_masking='PASS';phone_tested=$false} | ConvertTo-Json | Out-File (Join-Path $ReportDirectory 'ui-smoke.json') -Encoding utf8
+    @{status='PASS';version='0.1.0-alpha3';host='windows-2022 CI, not owner hardware';native_buttons=9;nonoverlapping_responsive_layout='PASS'; actual_theme_pixels=if($ReportDirectory){'PASS'}else{'not captured in this invocation'}; painted_native_button_corners=if($ReportDirectory){'PASS'}else{'not captured in this invocation'};redraw_gdi_objects_before=$gdiBefore;redraw_gdi_objects_after=$gdiAfter;monitor_and_video_cover_fullscreen=$true;default_fullscreen_stretch=$true;windowed_aspect_fit=$true;original_aspect_alternative=$true;preference_survives_restart=$true;fullscreen_restore_cycles=3;F11_repeat_guard=$true;packaged_adb_ready=$true;loopback_only=$true;pairing_dialogs_and_secret_masking='PASS';phone_tested=$false} | ConvertTo-Json | Out-File (Join-Path $ReportDirectory 'ui-smoke.json') -Encoding utf8
   }
   Write-Host 'PASS native alpha3 UI: nine owner-drawn buttons, responsive non-overlap, stable GDI redraw, whole-monitor fullscreen, stretch/fit modes, F11 repeat, restore, persistent preference, actual ADB/loopback and unchanged secret-safe pairing dialogs. No phone or old-Windows certification.'
 } finally {

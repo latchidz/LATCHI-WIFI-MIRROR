@@ -153,15 +153,15 @@ struct App {
         layout();SetFocus(videoWindow);
     }
     void drawButton(const DRAWITEMSTRUCT& item){
-        HDC dc=item.hDC;RECT box=item.rcItem;const int id=int(item.CtlID);const bool primary=id==PAIR,selected=(item.itemState&ODS_SELECTED)!=0,hover=hoverButton==item.hwndItem,disabled=(item.itemState&ODS_DISABLED)!=0;
+        HDC dc=item.hDC;RECT box=item.rcItem;ui::fill(dc,box,ui::Card);const int id=int(item.CtlID);const bool primary=id==PAIR,selected=(item.itemState&ODS_SELECTED)!=0,hover=hoverButton==item.hwndItem,disabled=(item.itemState&ODS_DISABLED)!=0;
         COLORREF fill=primary?ui::Accent:RGB(20,35,52),border=primary?RGB(94,241,204):ui::Border,ink=primary?ui::AccentInk:ui::Text;
         if(id==STRETCH){fill=ui::Inset;ink=ui::Muted;}
         if(hover&&!disabled){fill=primary?RGB(98,241,204):RGB(29,49,68);border=primary?ui::Accent:RGB(65,101,125);}
         if(selected&&!disabled)fill=primary?RGB(47,185,153):RGB(10,25,41);
         if(disabled){fill=RGB(19,29,41);ink=ui::Dim;border=RGB(29,42,57);}
         ui::rounded(dc,box,px(12),fill,(item.itemState&ODS_FOCUS)?ui::Accent:border);
-        const int cx=int(box.right)-px(24),cy=int((box.top+box.bottom)/2),size=px(18);ui::icon(dc,id,cx,cy,size,ink,id!=CONNECT||autoConnect);
-        wchar_t label[160]{};GetWindowTextW(item.hwndItem,label,160);RECT text=box;text.left+=px(12);text.right-=px(44);ui::text(dc,label,text,id==STRETCH?smallFont:normalFont,ink);
+        const bool compact=id==DIRECT||id==OPEN_PHONE;const int cx=int(box.right)-px(compact?17:24),cy=int((box.top+box.bottom)/2),size=px(compact?16:18);ui::icon(dc,id,cx,cy,size,ink,id!=CONNECT||autoConnect);
+        wchar_t label[160]{};GetWindowTextW(item.hwndItem,label,160);RECT text=box;text.left+=px(compact?9:12);text.right-=px(compact?32:44);ui::text(dc,label,text,(compact||id==STRETCH)?smallFont:normalFont,ink);
         if(id==CONTROL)ui::dot(dc,int(box.left)+px(14),cy,px(3),controlPreference?ui::Accent:ui::Dim);
     }
     void paintEmpty(HDC dc,RECT area){
@@ -349,6 +349,7 @@ LRESULT CALLBACK videoProc(HWND window,UINT msg,WPARAM w,LPARAM l){if(!app)retur
 
 
 LRESULT CALLBACK buttonProc(HWND window,UINT msg,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR){
+    if(msg==WM_ERASEBKGND)return 1;
     if(app){
         if(msg==WM_MOUSEMOVE&&app->hoverButton!=window){HWND before=app->hoverButton;app->hoverButton=window;if(before)InvalidateRect(before,nullptr,FALSE);TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,window,0};TrackMouseEvent(&track);InvalidateRect(window,nullptr,FALSE);}
         if(msg==WM_MOUSELEAVE&&app->hoverButton==window){app->hoverButton=nullptr;InvalidateRect(window,nullptr,FALSE);}
@@ -398,7 +399,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
         state.window=CreateWindowExW(WS_EX_CONTROLPARENT,L"LATCHIWiFiMirrorWindow",L"LATCHI Wi-Fi Mirror • Desktop alpha3",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,nullptr,nullptr,instance,nullptr);if(!state.window)throw std::runtime_error("Window creation failed");ui::darkCaption(state.window);
         state.videoWindow=CreateWindowExW(0,L"LATCHIWiFiMirrorSurface",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,1,1,state.window,nullptr,instance,nullptr);
         const wchar_t* labels[]={L"إقران باستخدام QR",L"إقران بكود من 6 أرقام",L"اتصال يدوي",L"فتح الهاتف",L"إيقاف الاتصال",L"ملء الشاشة",L"تحكّم الحاسوب: مفعّل",L"تشخيص الاتصال",L"ملء الشاشة: تمديد كامل"};int ids[]={PAIR,CODE,DIRECT,OPEN_PHONE,CONNECT,FULLSCREEN,CONTROL,DIAGNOSTICS,STRETCH};
-        for(int i=0;i<9;i++){state.buttons[i]=CreateWindowExW(0,L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,1,1,state.window,reinterpret_cast<HMENU>(INT_PTR(ids[i])),instance,nullptr);SendMessageW(state.buttons[i],WM_SETFONT,reinterpret_cast<WPARAM>(state.normalFont),TRUE);SetWindowSubclass(state.buttons[i],buttonProc,1,0);}
+        for(int i=0;i<9;i++){state.buttons[i]=CreateWindowExW(0,L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,1,1,state.window,reinterpret_cast<HMENU>(INT_PTR(ids[i])),instance,nullptr);SendMessageW(state.buttons[i],WM_SETFONT,reinterpret_cast<WPARAM>((i==2||i==3||i==8)?state.smallFont:state.normalFont),TRUE);SetWindowSubclass(state.buttons[i],buttonProc,1,0);}
         state.tooltips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,state.window,nullptr,instance,nullptr);
         HWND tips=state.tooltips;
         if(tips){
