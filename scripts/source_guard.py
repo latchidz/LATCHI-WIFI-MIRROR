@@ -13,12 +13,12 @@ for p in root.rglob('*'):
     except UnicodeError:continue
     for pattern in patterns:
         if re.search(pattern,text):errors.append(f'Credential/private key pattern: {p.relative_to(root)}')
-manifest=(root/'android/app/src/main/AndroidManifest.xml').read_text()
+manifest=(root/'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
 for forbidden in ('android.permission.INTERNET','SYSTEM_ALERT_WINDOW','BIND_ACCESSIBILITY_SERVICE','WRITE_SECURE_SETTINGS','android.permission.CAMERA'):
     if forbidden in manifest:errors.append('Unexpected permission: '+forbidden)
 for required in ('FOREGROUND_SERVICE_MEDIA_PROJECTION','foregroundServiceType="mediaProjection"','android:exported="false"'):
     if required not in manifest:errors.append('Missing capture boundary: '+required)
-android='\n'.join(p.read_text() for p in (root/'android/app/src/main/java').rglob('*.java'))
+android='\n'.join(p.read_text(encoding='utf-8') for p in (root/'android/app/src/main/java').rglob('*.java'))
 if 'new ServerSocket(' in android:errors.append('Unexpected Android LAN listener')
 if android.count('projection.createVirtualDisplay(')!=1:errors.append('Projection must have one createVirtualDisplay site')
 if 'getUid()==2000' not in android:errors.append('Missing AF_UNIX shell credential gate')
@@ -26,7 +26,7 @@ for required in ('createConfigForDefaultDisplay','START_NOT_STICKY','AudioPlayba
     if required not in android:errors.append('Missing lifecycle requirement: '+required)
 workflow=root/'.github/workflows/windows.yml'
 if workflow.exists():
-    text=workflow.read_text()
+    text=workflow.read_text(encoding='utf-8')
     if 'windows-2022' not in text or 'workflow_dispatch:' not in text:errors.append('Windows CI must be manual standard runner')
     if re.search(r'^\s+(push|pull_request):',text,re.M):errors.append('Unapproved automatic CI trigger')
 if errors:
