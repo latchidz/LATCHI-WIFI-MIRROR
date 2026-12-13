@@ -42,9 +42,9 @@ IPv4 home-LAN discovery is the initial discovery path. Router mDNS/client-isolat
 - Compare 43 protected complete files and seven worker/pairing/decoder/input ranges against the accepted alpha2 source; Android/build/signing, media/coordinator protocol, audio, ADB trust and all stream timing stay unchanged.
 - 10000 deterministic display cases, portrait/landscape/ultrawide/4K, invalid geometry, full-range corner input, unchanged windowed fit.
 - Actual synthetic NV12 grayscale quadrants -> GDI pixel checks at every corner, fit bars, resize and viewport reset. D3D11 calls are exercised only when the runner exposes a suitable device; absence is explicitly reported, not called a hardware pass.
-- Nine standard native owner-drawn buttons, nonoverlapping layout at several window sizes, no accumulating GDI handles across40 redraws, idle screenshot without QR/code data.
+- Nine standard native owner-drawn buttons, nonoverlapping layout at several window sizes, no accumulating GDI handles across40 redraws, idle screenshot without QR/code data, validated for actual nonblank theme pixels.
 - Whole-monitor borderless geometry and video child coverage; all toolbar buttons hidden; three stretch/fit/restore cycles; held-F11 guard; persisted display preference across a real restart; windowed mode remains fit.
 - Keep all existing packaged-ADB, loopback-only listener, secret-safe pairing dialogs, x64 PE and exact payload-hash gates.
-- Install and launch the exact hash-pinned accepted alpha2, upgrade to alpha3, verify trust/state preservation and installed new UI, reinstall with the private daemon running, then uninstall without deleting user state.
+- Install and launch the exact hash-pinned accepted alpha2, upgrade to alpha3, verify existing application state and installed new UI (hash any existing ADB key files; explicitly report if none exist), reinstall with the private daemon running, then uninstall without deleting user state.
 
 Modern CI and synthetic pixels are not a new measurement of owner FPS/latency, phone touch accuracy, controller support, physical GPU color/cadence or Win8/8.1 runtime.

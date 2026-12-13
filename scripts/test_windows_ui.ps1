@@ -18,6 +18,10 @@ public static class LwmUi {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h,uint m,IntPtr w,IntPtr l);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
+  [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h,IntPtr dc);
+  [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr destination,int x,int y,int width,int height,IntPtr source,int sx,int sy,uint operation);
   [DllImport("user32.dll")] private static extern int MapWindowPoints(IntPtr from,IntPtr to,ref Rect r,uint count);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -114,15 +118,40 @@ function Assert-Fullscreen {
   if($v.L -ne 0 -or $v.T -ne 0 -or $v.R -ne $client.R -or $v.B -ne $client.B){throw 'Video child does not cover the full fullscreen client'}
   foreach($id in $Ids){if([LwmUi]::IsWindowVisible([LwmUi]::GetDlgItem($h,$id))){throw 'A desktop toolbar is covering fullscreen video'}}
 }
+function Preview-HasTheme($Bitmap) {
+  $colors=[System.Collections.Generic.HashSet[int]]::new();$accent=0
+  for($y=4;$y -lt $Bitmap.Height;$y+=8){for($x=4;$x -lt $Bitmap.Width;$x+=8){
+    $color=$Bitmap.GetPixel($x,$y);$colors.Add($color.ToArgb())|Out-Null
+    if($color.G -gt 170 -and $color.B -gt 130 -and $color.R -lt 130){$accent++}
+  }}
+  return ($colors.Count -ge 20 -and $accent -gt 40)
+}
 function Save-Preview([string]$Name) {
   if(-not $ReportDirectory){return}
   Add-Type -AssemblyName System.Drawing
   New-Item -ItemType Directory -Force $ReportDirectory|Out-Null
+  [LwmUi]::RedrawWindow($h,[IntPtr]::Zero,[IntPtr]::Zero,0x181)|Out-Null
   $client=New-Object LwmUi+Rect;[LwmUi]::GetClientRect($h,[ref]$client)|Out-Null
-  $bitmap=[System.Drawing.Bitmap]::new($client.R,$client.B);$graphics=[System.Drawing.Graphics]::FromImage($bitmap);$dc=$graphics.GetHdc()
-  try{[LwmUi]::SendMessageW($h,0x317,$dc,[IntPtr]28)|Out-Null}finally{$graphics.ReleaseHdc($dc);$graphics.Dispose()}
-  try{$bitmap.Save((Join-Path $ReportDirectory $Name),[System.Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose()}
+  $bitmap=[System.Drawing.Bitmap]::new($client.R,$client.B)
+  try {
+    $graphics=[System.Drawing.Graphics]::FromImage($bitmap);$dc=$graphics.GetHdc()
+    try {$printed=[LwmUi]::PrintWindow($h,$dc,1)} finally {$graphics.ReleaseHdc($dc);$graphics.Dispose()}
+    $capture='PrintWindow/client'
+    if(-not $printed -or -not (Preview-HasTheme $bitmap)){
+      # A raw cross-process WM_PRINT with the caller's memory HDC may return
+      # success but produce an empty bitmap. Use an OS-owned window DC fallback.
+      $source=[LwmUi]::GetDC($h);if($source -eq [IntPtr]::Zero){throw 'Cannot capture the actual native UI client'}
+      $graphics=[System.Drawing.Graphics]::FromImage($bitmap);$dc=$graphics.GetHdc()
+      try {$copied=[LwmUi]::BitBlt($dc,0,0,$client.R,$client.B,$source,0,0,0x00CC0020)} finally {$graphics.ReleaseHdc($dc);$graphics.Dispose();[LwmUi]::ReleaseDC($h,$source)|Out-Null}
+      if(-not $copied){throw 'Actual native UI client copy failed'}
+      $capture='window-client DC copy'
+    }
+    if(-not (Preview-HasTheme $bitmap)){throw 'UI preview is blank or lacks the real dark/teal native theme; do not accept or publish this visual test'}
+    $bitmap.Save((Join-Path $ReportDirectory $Name),[System.Drawing.Imaging.ImageFormat]::Png)
+    Write-Host "PASS actual native UI preview: $capture, nonempty colors and teal actions"
+  } finally {$bitmap.Dispose()}
 }
+
 try {
   Start-Receiver
   foreach($id in $Ids){
@@ -186,7 +215,7 @@ try {
   Command 109;Assert-Display 'WINDOWED / FIT' 'STRETCH'
   Close-Receiver
   if($ReportDirectory){
-    @{status='PASS';version='0.1.0-alpha3';host='windows-2022 CI, not owner hardware';native_buttons=9;nonoverlapping_responsive_layout='PASS';redraw_gdi_objects_before=$gdiBefore;redraw_gdi_objects_after=$gdiAfter;monitor_and_video_cover_fullscreen=$true;default_fullscreen_stretch=$true;windowed_aspect_fit=$true;original_aspect_alternative=$true;preference_survives_restart=$true;fullscreen_restore_cycles=3;F11_repeat_guard=$true;packaged_adb_ready=$true;loopback_only=$true;pairing_dialogs_and_secret_masking='PASS';phone_tested=$false} | ConvertTo-Json | Out-File (Join-Path $ReportDirectory 'ui-smoke.json') -Encoding utf8
+    @{status='PASS';version='0.1.0-alpha3';host='windows-2022 CI, not owner hardware';native_buttons=9;nonoverlapping_responsive_layout='PASS'; actual_theme_pixels=if($ReportDirectory){'PASS'}else{'not captured in this invocation'};redraw_gdi_objects_before=$gdiBefore;redraw_gdi_objects_after=$gdiAfter;monitor_and_video_cover_fullscreen=$true;default_fullscreen_stretch=$true;windowed_aspect_fit=$true;original_aspect_alternative=$true;preference_survives_restart=$true;fullscreen_restore_cycles=3;F11_repeat_guard=$true;packaged_adb_ready=$true;loopback_only=$true;pairing_dialogs_and_secret_masking='PASS';phone_tested=$false} | ConvertTo-Json | Out-File (Join-Path $ReportDirectory 'ui-smoke.json') -Encoding utf8
   }
   Write-Host 'PASS native alpha3 UI: nine owner-drawn buttons, responsive non-overlap, stable GDI redraw, whole-monitor fullscreen, stretch/fit modes, F11 repeat, restore, persistent preference, actual ADB/loopback and unchanged secret-safe pairing dialogs. No phone or old-Windows certification.'
 } finally {

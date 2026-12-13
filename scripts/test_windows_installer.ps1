@@ -36,7 +36,7 @@ New-Item -ItemType Directory -Force $State | Out-Null
 $Sentinel=Join-Path $State 'installer-ci-preserve-test.txt'
 [IO.File]::WriteAllText($Sentinel,'CI-only marker: upgrades and uninstaller must not delete app state.')
 $KeyHashes=@{}
-Get-ChildItem -LiteralPath (Join-Path $State 'android') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in @('adbkey','adbkey.pub') } | ForEach-Object { $KeyHashes[$_.Name]=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+Get-ChildItem -LiteralPath (Join-Path $State 'android') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in @('adbkey','adbkey.pub') } | ForEach-Object { $Relative=[IO.Path]::GetRelativePath($State,$_.FullName);$KeyHashes[$Relative]=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
 $Process=Start-Process -FilePath $Setup -ArgumentList $InstallArguments -PassThru -Wait
 if ($Process.ExitCode -ne 0) { throw "Per-user install failed: $($Process.ExitCode)" }
 $Count=0
@@ -52,7 +52,7 @@ Assert-X64 $Receiver
 & (Join-Path $PSScriptRoot 'test_windows_ui.ps1') -Executable $Receiver
 if ($LASTEXITCODE -ne 0) { throw 'Installed receiver UI smoke failed' }
 if (-not (Test-Path -LiteralPath $Sentinel)) { throw 'Alpha2 -> alpha3 upgrade removed existing user state' }
-foreach ($Name in $KeyHashes.Keys) { if ((Get-FileHash -LiteralPath (Join-Path $State "android\$Name") -Algorithm SHA256).Hash -ne $KeyHashes[$Name]) { throw 'Upgrade changed existing ADB trust keys' } }
+foreach ($Name in $KeyHashes.Keys) { if ((Get-FileHash -LiteralPath (Join-Path $State $Name) -Algorithm SHA256).Hash -ne $KeyHashes[$Name]) { throw 'Upgrade changed existing ADB trust keys' } }
 # The UI test deliberately leaves the private ADB daemon running. Reinstall the
 # same verified payload to exercise safe app-specific update/shutdown behavior.
 $Upgrade=Start-Process -FilePath $Setup -ArgumentList $InstallArguments -PassThru -Wait
@@ -66,6 +66,6 @@ if ($Process.ExitCode -ne 0) { throw "Uninstall failed: $($Process.ExitCode)" }
 if (Test-Path -LiteralPath $Receiver) { throw 'Uninstall left the receiver executable' }
 if (Test-Path -LiteralPath (Join-Path $Installed 'tools\adb.exe')) { throw 'Uninstall left the running private ADB executable' }
 if (-not (Test-Path -LiteralPath $Sentinel)) { throw 'Uninstall removed protected user state' }
-foreach ($Name in $KeyHashes.Keys) { if ((Get-FileHash -LiteralPath (Join-Path $State "android\$Name") -Algorithm SHA256).Hash -ne $KeyHashes[$Name]) { throw 'Uninstall changed existing ADB trust keys' } }
-@{ status='PASS'; host='GitHub windows-2022 runner only'; installer_x64=$true; installed_receiver_x64=$true; uninstaller_x64=$true; payload_files_hashed=$Count; exact_payload_preserved=$true; unicode_install_path=$true; UI_window_fullscreen_restore_close='PASS'; previous_accepted_version='0.1.0-alpha2'; exact_previous_receiver_verified=$true; alpha2_to_alpha3_upgrade='PASS'; existing_trust_key_files_checked=$KeyHashes.Count; existing_trust_keys_preserved=($KeyHashes.Count -gt 0); in_place_upgrade_with_private_adb='PASS'; uninstall='PASS'; user_state_preserved=$true; Android_or_phone_tested=$false; Win8_runtime_tested=$false; Win81_runtime_tested=$false } | ConvertTo-Json | Out-File -LiteralPath $Report -Encoding utf8
+foreach ($Name in $KeyHashes.Keys) { if ((Get-FileHash -LiteralPath (Join-Path $State $Name) -Algorithm SHA256).Hash -ne $KeyHashes[$Name]) { throw 'Uninstall changed existing ADB trust keys' } }
+@{ status='PASS'; host='GitHub windows-2022 runner only'; installer_x64=$true; installed_receiver_x64=$true; uninstaller_x64=$true; payload_files_hashed=$Count; exact_payload_preserved=$true; unicode_install_path=$true; UI_window_fullscreen_restore_close='PASS'; previous_accepted_version='0.1.0-alpha2'; exact_previous_receiver_verified=$true; alpha2_to_alpha3_upgrade='PASS'; existing_trust_key_files_checked=$KeyHashes.Count; existing_trust_keys_preserved=if($KeyHashes.Count -gt 0){'PASS'}else{'No key files present on runner; not certified'}; in_place_upgrade_with_private_adb='PASS'; uninstall='PASS'; user_state_preserved=$true; Android_or_phone_tested=$false; Win8_runtime_tested=$false; Win81_runtime_tested=$false } | ConvertTo-Json | Out-File -LiteralPath $Report -Encoding utf8
 Write-Host 'PASS installer: native x64 Setup/receiver/uninstaller, exact payload, Unicode path, installed UI, exact alpha2-to-alpha3 upgrade and uninstall preserving existing trust/state. No old-Windows/phone certification.'
