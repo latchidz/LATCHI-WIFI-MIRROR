@@ -39,14 +39,14 @@ public final class CaptureService extends Service {
         if(intent==null||"STOP".equals(intent.getAction())){flow.requestStop();stopSelf();return START_NOT_STICKY;}
         if(active==this)return START_NOT_STICKY;
         Intent grant=intent.getParcelableExtra("grant");if(grant==null){flow.fail("لم يصل تصريح التقاط صالح؛ ابدأ موافقة جديدة",true);stopSelf();return START_NOT_STICKY;}
-        active=this;controlEnabled=intent.getBooleanExtra("control",true);audioRequested=intent.getBooleanExtra("audio",true);profile=Math.max(0,Math.min(2,intent.getIntExtra("profile",0)));
+        active=this;controlEnabled=intent.getBooleanExtra("control",true);audioRequested=intent.getBooleanExtra("audio",true);profile=Math.max(0,Math.min(3,intent.getIntExtra("profile",0)));
         try{
             // Consent -> visible projection FGS -> projection token -> callback -> one VirtualDisplay.
             startForeground(NOTICE,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
             MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
             projection=manager.getMediaProjection(intent.getIntExtra("result",Activity.RESULT_CANCELED),grant);
             projection.registerCallback(projectionCallback,main);
-            endpoints=new SessionEndpoints(this,controlEnabled);
+            endpoints=new SessionEndpoints(this,controlEnabled,profile==3);
             video=new VideoEncoder(this,projection,endpoints,profile,main);video.start();
             if(audioRequested){audio=new PlaybackAudio(this,projection,endpoints);audio.start();}
         }catch(Exception e){fail("فشل بدء التقاط الشاشة: "+e.getClass().getSimpleName());}

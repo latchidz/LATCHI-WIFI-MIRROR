@@ -16,7 +16,7 @@ import android.widget.*;
 public final class MainActivity extends Activity {
     private static final int PERMISSIONS=100,CAPTURE=101;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private TextView status;private Switch audio,control;private Spinner quality;private Button start,stop,restart;
+    private TextView status,profileHint;private Switch audio,control;private Spinner quality;private Button start,stop,restart;
     private SharedPreferences preferences;private boolean rendering,restartRequested;
     private final Runnable refresh=new Runnable(){@Override public void run(){render();handler.postDelayed(this,400);}};
     private int dp(int x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
@@ -37,21 +37,29 @@ public final class MainActivity extends Activity {
         root.addView(text("ثانيًا: التقاط الشاشة",20,Color.WHITE));
         audio=new Switch(this);audio.setText("الصوت الداخلي المسموح • لا نلتقط الميكروفون");audio.setTextColor(Color.WHITE);audio.setChecked(preferences.getBoolean("audio",true));root.addView(audio);audio.setOnCheckedChangeListener((v,yes)->{if(!rendering)preferences.edit().putBoolean("audio",yes).apply();});
         control=new Switch(this);control.setText("السماح بتحكّم الحاسوب خلال الجلسة");control.setTextColor(Color.WHITE);control.setChecked(preferences.getBoolean("control",true));root.addView(control);control.setOnCheckedChangeListener((v,yes)->{if(rendering)return;preferences.edit().putBoolean("control",yes).apply();CaptureService svc=CaptureService.active;if(svc!=null)svc.allowControl(yes);});
-        quality=new Spinner(this);String[] profiles={"متوازن • حتى 1600 / طلب 60fps / 10Mbps","جودة أعلى • حتى 1920 / طلب 60fps / 16Mbps","شبكة أبطأ • حتى 1280 / طلب 60fps / 6Mbps"};
-        ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,profiles){private View style(View v){TextView t=(TextView)v;t.setTextColor(Color.WHITE);t.setBackgroundColor(0xff172339);t.setPadding(dp(10),dp(12),dp(10),dp(12));t.setTextSize(14);return t;}@Override public View getView(int p,View v,ViewGroup parent){return style(super.getView(p,v,parent));}@Override public View getDropDownView(int p,View v,ViewGroup parent){return style(super.getDropDownView(p,v,parent));}};adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);quality.setAdapter(adapter);quality.setSelection(Math.max(0,Math.min(2,preferences.getInt("profile",0))));root.addView(quality);
+        quality=new Spinner(this);String[] profiles={"متوازن • حتى 1600 / طلب 60fps / 10Mbps","جودة أعلى • حتى 1920 / طلب 60fps / 16Mbps","شبكة أبطأ • حتى 1280 / طلب 60fps / 6Mbps","كابل / أصلي • الدقة الكاملة / حتى 120fps / 50Mbps"};
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,profiles){private View style(View v){TextView t=(TextView)v;t.setTextColor(Color.WHITE);t.setBackgroundColor(0xff172339);t.setPadding(dp(10),dp(12),dp(10),dp(12));t.setTextSize(14);return t;}@Override public View getView(int p,View v,ViewGroup parent){return style(super.getView(p,v,parent));}@Override public View getDropDownView(int p,View v,ViewGroup parent){return style(super.getDropDownView(p,v,parent));}};adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);quality.setAdapter(adapter);quality.setSelection(Math.max(0,Math.min(3,preferences.getInt("profile",0))));root.addView(quality);
         quality.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int index,long id){if(!rendering)preferences.edit().putInt("profile",index).apply();}});
+        profileHint=text("",13,0xff45dfc1);profileHint.setVisibility(View.GONE);root.addView(profileHint);
         start=button(root,"بدء التقاط الشاشة",v->prepareCapture(),true);
         stop=button(root,"إيقاف الالتقاط والتحكّم",v->{restartRequested=false;stopCapture();},false);
         restart=button(root,"إيقاف وإعادة طلب مشاركة جديدة",v->{restartRequested=true;stopCapture();},false);
         root.addView(text("تشغيل الالتقاط وحده لا يعني أن الحاسوب اتصل. بعد الاتصال يمكنك مغادرة هذه الواجهة وفتح لعبة. لا يلزم ضغط بدء مرة ثانية. لتغيير الصوت أو الجودة أوقف الالتقاط أولًا.",13,0xffb2bfd2));
         root.addView(text("يوجد زر إيقاف في الإشعار. قفل الهاتف أو إيقاف Android أو موت العملية قد ينهي المشاركة. قيود الصورة المحمية والصوت لا يتم تجاوزها. مزامنة الصوت والصورة والأداء ما زالا يحتاجان تطويرًا وتجربة فعلية.",13,0xff9cacc2));
-        root.addView(text("0.1.0-alpha2 • لا ضمان لأداء أو توافق غير مختبر",12,0xff6f839e));render();
+        root.addView(text("0.2.0-alpha3 • لا ضمان لأداء أو توافق غير مختبر",12,0xff6f839e));render();
     }
+    // USB power state only (a charger also counts), so this suggests the cable profile, never forces it.
+    private boolean usbPlugged(){Intent battery=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        return battery!=null&&(battery.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)&BatteryManager.BATTERY_PLUGGED_USB)!=0;}
     private void render(){if(status==null)return;CaptureFlow flow=CaptureService.flow;CaptureFlow.Phase p=flow.phase();status.setText(flow.detail());rendering=true;
         boolean busy=!flow.canStart();start.setEnabled(!busy);start.setAlpha(busy?.55f:1f);
         start.setText(p==CaptureFlow.Phase.CONSENT?"انتظار موافقة Android…":p==CaptureFlow.Phase.STARTING?"جارٍ بدء الالتقاط…":p==CaptureFlow.Phase.WAITING_PC?"الالتقاط نشط • الحاسوب غير متصل":p==CaptureFlow.Phase.WAITING_VIDEO?"الحاسوب متصل • في انتظار تأكيد الصورة":p==CaptureFlow.Phase.CONNECTED?"أكد الحاسوب عرض الصورة":p==CaptureFlow.Phase.STOPPING?"جارٍ الإيقاف…":"بدء التقاط الشاشة");
         stop.setEnabled(flow.active());restart.setEnabled(p==CaptureFlow.Phase.WAITING_PC||p==CaptureFlow.Phase.WAITING_VIDEO||p==CaptureFlow.Phase.CONNECTED);audio.setEnabled(!busy);quality.setEnabled(!busy);control.setEnabled(flow.canStart()||flow.active());
-        CaptureService svc=CaptureService.active;if(svc!=null){control.setChecked(svc.controlEnabled);audio.setChecked(svc.audioRequested);if(quality.getSelectedItemPosition()!=svc.profile)quality.setSelection(svc.profile);String detail=flow.detail();if(!svc.codecDescription.isEmpty())detail+="\n"+svc.codecDescription;if(svc.audioUnavailable)detail+="\nتعذرت تهيئة الصوت الداخلي؛ الصورة لا تتوقف لهذا السبب";status.setText(detail);}rendering=false;
+        CaptureService svc=CaptureService.active;if(svc!=null){control.setChecked(svc.controlEnabled);audio.setChecked(svc.audioRequested);if(quality.getSelectedItemPosition()!=svc.profile)quality.setSelection(svc.profile);String detail=flow.detail();if(!svc.codecDescription.isEmpty())detail+="\n"+svc.codecDescription;if(svc.audioUnavailable)detail+="\nتعذرت تهيئة الصوت الداخلي؛ الصورة لا تتوقف لهذا السبب";status.setText(detail);}
+        boolean usb=usbPlugged();int selected=quality.getSelectedItemPosition();
+        profileHint.setText(selected==3?(usb?"":"تنبيه: ملف «كابل / أصلي» مصمم لاتصال ADB عبر USB؛ عبر Wi-Fi قد يتقطع عند 50Mbps")
+            :usb&&flow.canStart()?"يبدو أن الهاتف موصول بـ USB • جرّب ملف «كابل / أصلي» للدقة الكاملة حتى 120fps":"");
+        profileHint.setVisibility(profileHint.getText().length()>0?View.VISIBLE:View.GONE);rendering=false;
         if(restartRequested&&flow.canStart()&&!CaptureService.cleanupRunning){restartRequested=false;handler.post(this::prepareCapture);}
     }
     @Override protected void onResume(){super.onResume();handler.removeCallbacks(refresh);handler.post(refresh);}

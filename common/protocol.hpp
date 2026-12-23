@@ -110,6 +110,25 @@ inline bool tls_service_serial(const std::string& serial){
     const std::string name=dns_label(serial),suffix="._adb-tls-connect._tcp";
     return name.size()>suffix.size()&&name.size()<200&&name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0;
 }
+// A USB ADB transport is identified by a bare hardware serial: no ip:port
+// (so legacy unencrypted tcpip, including :5555, can never match), no mDNS
+// TLS service name, and no emulator pseudo-serial. Anything else appearing
+// in `adb devices` with state "device" and this shape arrived over the cable.
+inline bool usb_serial(const std::string& serial){
+    if(serial.size()<3||serial.size()>64||tls_service_serial(serial))return false;
+    if(serial=="unknown"||serial.rfind("emulator-",0)==0)return false;
+    bool alnum=false;int dots=0;bool numeric=true;
+    for(char c:serial){
+        if((c>='a'&&c<='z')||(c>='A'&&c<='Z')){alnum=true;numeric=false;}
+        else if(c>='0'&&c<='9'){alnum=true;}
+        else if(c=='-'||c=='_'){numeric=false;}
+        else if(c=='.'){dots++;}
+        else return false;
+    }
+    if(!alnum)return false;
+    if(numeric&&dots==3)return false; // bare IPv4 without a port is not a USB serial
+    return true;
+}
 inline std::string tls_endpoint_for_serial(const std::string& serial,const std::vector<MdnsService>& records){
     if(debug_endpoint(serial))return serial;
     if(!tls_service_serial(serial))return {};

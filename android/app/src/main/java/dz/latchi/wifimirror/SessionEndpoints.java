@@ -19,10 +19,13 @@ final class SessionEndpoints implements Closeable {
     private final List<LocalSocket> guards=Collections.synchronizedList(new ArrayList<>());
     private final AtomicBoolean occupied=new AtomicBoolean(false);
     volatile boolean alive=true,controlAllowed;
+    final boolean cable;
     volatile Runnable requestSync=()->{};
+    /** Fired when the video send queue overflows and the GOP is dropped; the encoder lowers its bitrate. */
+    volatile Runnable onCongestion=()->{};
     private final Handler main=new Handler(android.os.Looper.getMainLooper());
-    SessionEndpoints(CaptureService owner,boolean control)throws IOException {
-        this.owner=owner;controlAllowed=control;
+    SessionEndpoints(CaptureService owner,boolean control,boolean cableProfile)throws IOException {
+        this.owner=owner;controlAllowed=control;cable=cableProfile;
         // Construction is transactional; a failed bind must not leak earlier listeners.
         LocalServerSocket co=null,gu=null;Sink v=null,a=null;
         try {co=new LocalServerSocket(COORDINATOR);gu=new LocalServerSocket(prefix+"_g");v=new Sink(prefix+"_v",true);a=new Sink(prefix+"_a",false);}
@@ -66,23 +69,23 @@ final class SessionEndpoints implements Closeable {
 
     final class Sink implements Closeable {
         final String name;final boolean isVideo;private final LocalServerSocket server;
-        private final ArrayBlockingQueue<Wire.Packet> queue=new ArrayBlockingQueue<>(4);
+        private final ArrayBlockingQueue<Wire.Packet> queue;
         private volatile LocalSocket client;private volatile boolean running=true;
         private boolean needsKey=true;private Wire.Packet config;
         long queueResets=0;
-        Sink(String name,boolean video)throws IOException{this.name=name;isVideo=video;server=new LocalServerSocket(name);start(video?"LWM video writer":"LWM audio writer",()->run());}
+        Sink(String name,boolean video)throws IOException{this.name=name;isVideo=video;queue=new ArrayBlockingQueue<>(video&&cable?8:4);server=new LocalServerSocket(name);start(video?"LWM video writer":"LWM audio writer",()->run());}
         synchronized void configure(Wire.Packet p){config=p;queue.clear();needsKey=isVideo;if(!isVideo&&client!=null)queue.offer(config);}
         synchronized void offer(Wire.Packet p){
             if(client==null)return;
             if(isVideo){
                 if(needsKey){if((p.flags&Wire.KEY)==0||config==null)return;queue.clear();queue.offer(config);queue.offer(p.flags(p.flags|Wire.DISCONTINUITY));needsKey=false;return;}
-                if(!queue.offer(p)){queue.clear();needsKey=true;queueResets++;requestSync.run();}
+                if(!queue.offer(p)){queue.clear();needsKey=true;queueResets++;requestSync.run();onCongestion.run();}
             }else{if(!queue.offer(p)){queue.poll();queue.offer(p);queueResets++;}}
         }
         private void run(){while(running&&alive){LocalSocket socket=null;try{
-            socket=server.accept();authenticate(socket);socket.setSendBufferSize(isVideo?128*1024:16*1024);socket.setSoTimeout(800);
+            socket=server.accept();authenticate(socket);socket.setSendBufferSize(isVideo?(cable?512*1024:128*1024):16*1024);socket.setSoTimeout(800);
             synchronized(this){if(!occupied.get())throw new IOException("No active session");client=socket;queue.clear();needsKey=isVideo;if(!isVideo&&config!=null)queue.offer(config);}
-            if(isVideo)requestSync.run();boolean firstVideo=true;DataOutputStream out=new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(),16384));
+            if(isVideo)requestSync.run();boolean firstVideo=true;DataOutputStream out=new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(),isVideo&&cable?65536:16384));
             while(running&&alive&&client==socket){Wire.Packet p=queue.poll(250,TimeUnit.MILLISECONDS);if(p!=null){p.write(out);out.flush();if(isVideo&&p.type==Wire.VIDEO&&firstVideo){firstVideo=false;owner.videoStarted();}}}
         }catch(IOException ignored){}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         finally{closeQuiet(socket);synchronized(this){if(client==socket)client=null;queue.clear();needsKey=isVideo;}}}}

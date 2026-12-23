@@ -7,7 +7,7 @@
 #include <condition_variable>
 namespace lwm {
 class Session {
-    Adb& adb_;Renderer& renderer_;std::string serial_,token_,inputName_,guardName_;
+    Adb& adb_;Renderer& renderer_;std::string serial_,token_,inputName_,guardName_;bool usb_=false;
     Socket coordinator_,video_,audio_,input_;
     std::atomic<bool> running_{true},inputReady_{false},controlAllowed_{false};
     std::atomic<int> screenW_{0},screenH_{0};std::atomic<bool> refreshVideo_{false};std::atomic<uint64_t> inputReset_{0};Handle helper_;
@@ -18,7 +18,10 @@ class Session {
 public:
     std::function<void(const std::wstring&)> status;
     std::atomic<bool> pcControl{true};
-    Session(Adb& adb,Renderer& renderer,std::string serial):adb_(adb),renderer_(renderer),serial_(std::move(serial)){}
+    Session(Adb& adb,Renderer& renderer,std::string serial,bool usb=false)
+        :adb_(adb),renderer_(renderer),serial_(std::move(serial)),usb_(usb){}
+    bool usb()const{return usb_;}
+    const wchar_t* transportLabel()const{return usb_?L"USB":L"Wi-Fi";}
     ~Session(){stop();join();}
     void run();void stop();void join();
     void requestVideoRefresh(){refreshVideo_=true;}
