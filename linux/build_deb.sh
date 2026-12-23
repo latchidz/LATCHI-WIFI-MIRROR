@@ -2,19 +2,20 @@
 # Build the LATCHI Wi-Fi Mirror Linux receiver .deb (x86_64/amd64).
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${1:-0.2.1}"
+VERSION="${1:-0.2.3}"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
-mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/applications" \
+mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/latchi-wifi-mirror" "$ROOT/usr/share/applications" \
          "$ROOT/usr/share/icons/hicolor/scalable/apps" "$ROOT/usr/share/doc/latchi-wifi-mirror"
 install -m 0755 latchi-wifi-mirror.py "$ROOT/usr/bin/latchi-wifi-mirror"
+for i in 1 2 3; do install -m 0644 assets/splash$i.jpg "$ROOT/usr/share/latchi-wifi-mirror/splash$i.jpg"; done
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: latchi-wifi-mirror
 Version: $VERSION
 Section: video
 Priority: optional
 Architecture: amd64
-Depends: python3 (>= 3.8), adb, ffmpeg, pulseaudio-utils
+Depends: python3 (>= 3.8), adb, ffmpeg, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0
 Maintainer: LATCHI STUDIO
 Description: LATCHI Wi-Fi Mirror receiver for Linux
  Mirrors the phone screen to this computer over USB cable (preferred
@@ -29,7 +30,7 @@ Name=LATCHI Wi-Fi Mirror
 Comment=Mirror phone screen over USB cable or Wi-Fi
 Exec=latchi-wifi-mirror
 Icon=latchi-wifi-mirror
-Terminal=true
+Terminal=false
 Categories=AudioVideo;Video;
 EOF
 cat > "$ROOT/usr/share/icons/hicolor/scalable/apps/latchi-wifi-mirror.svg" <<'EOF'

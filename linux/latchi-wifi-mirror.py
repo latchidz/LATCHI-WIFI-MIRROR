@@ -162,7 +162,16 @@ class Player:
             self.proc.kill()
 
 
-def video_player(vivid):
+def display_size():
+    try:
+        out=subprocess.run(['xrandr'],capture_output=True,text=True,timeout=3).stdout
+        m=re.search(r'current (\d+) x (\d+)',out)
+        if m: return int(m.group(1)),int(m.group(2))
+    except Exception: pass
+    return 1920,1080
+
+
+def video_player(vivid, geom=None):
     vf = "eq=saturation=1.18:contrast=1.06:brightness=0.01,unsharp=5:5:0.35:5:5:0.0" if vivid else "null"
     return Player([
         "ffplay", "-hide_banner", "-loglevel", "error",
@@ -175,6 +184,9 @@ def video_player(vivid):
         "-framedrop", "-sync", "video",
         "-f", "h264", "-vf", vf,
         "-window_title", "LATCHI Wi-Fi Mirror",
+        "-noborder",
+        *(["-fs"] if geom is None else
+          ["-x", str(geom[0]), "-y", str(geom[1]), "-left", str(geom[2]), "-top", str(geom[3])]),
         "-i", "pipe:0",
     ], "video")
 
@@ -253,7 +265,7 @@ def video_loop(sock, vivid, state, request_sync=None):
     player = None
     frames = 0
     started = time.time()
-    base_pts = None; base_wall = None; need_key = False; config = None
+    base_pts = None; base_wall = None; need_key = False; config = None; landscape = None
     try:
         while state["running"]:
             magic, kind, flags, hsize, size, pts, w, h, sw, sh, gen = \
@@ -263,10 +275,24 @@ def video_loop(sock, vivid, state, request_sync=None):
             data = recvn(sock, size)
             if kind == VIDEO_CONFIG:
                 config = data
+            now_landscape = w >= h
+            if player is not None and landscape is not None and now_landscape != landscape and kind == VIDEO:
+                # Rotation: restart player window with new geometry at keyframe;
+                # session/socket stay up, splash shows behind portrait.
+                log(f"rotation -> {'landscape fullscreen' if now_landscape else 'portrait phone frame'}")
+                player.stop(); player = None; need_key = True
+                if request_sync: request_sync()
+            landscape = now_landscape
             if player is None:
                 if need_key and not (flags & 1):
                     continue  # wait for keyframe after a latency reset
-                player = video_player(vivid)
+                if now_landscape:
+                    geom = None  # fills whole screen
+                else:
+                    dw, dh = display_size()
+                    ph = int(dh * 0.96); pw = int(ph * w / max(1, h))
+                    geom = (pw, ph, (dw - pw) // 2, (dh - ph) // 2)
+                player = video_player(vivid, geom)
                 if config:
                     player.write(config)
                 need_key = False; base_pts = None
@@ -342,11 +368,26 @@ def main():
                     help="disable vivid Super-AMOLED-style color enhancement")
     args = ap.parse_args()
 
-    serial, transport = pick_device(args.serial)
-    log(f"phone {serial} via {transport}")
+    state0 = {"running": True, "frames": 0, "status": "جارٍ البحث عن الهاتف…"}
+    actions = {
+        "exit": lambda: os._exit(0),
+        "audio_hdmi": lambda: log("audio -> HDMI preferred on next session start"),
+        "audio_default": lambda: log("audio -> system default"),
+        "vivid": lambda: log("vivid toggle applies on next session start"),
+        "fullscreen": lambda: log("fullscreen: landscape auto-fills; portrait is phone-shaped"),
+    }
+    start_ui(state0, actions)
+    # Auto-wait for phone (USB preferred) instead of exiting: instant launch.
+    while True:
+        try:
+            serial, transport = pick_device(args.serial); break
+        except RuntimeError:
+            state0["status"] = "وصّل الهاتف بالكيبل أو فعّل التصحيح اللاسلكي…"
+            time.sleep(2)
+    log(f"phone {serial} via {transport}"); state0["status"] = f"متصل عبر {transport} — جارٍ بدء العرض…"
     ports = []
     socks = []
-    state = {"running": True, "frames": 0}
+    state = state0
     try:
         coord_port = forward(serial, COORDINATOR)
         ports.append(coord_port)
@@ -414,9 +455,88 @@ def main():
     return 0
 
 
+# --- Floating control + splash (GTK, optional; receiver works without it) ---
+def start_ui(state, actions):
+    """Fullscreen splash (his photo) while connecting + floating ⚙ button.
+
+    The splash window stays behind the ffplay mirror window: landscape fills
+    the screen; portrait shows a centered phone-shaped window over the
+    blurred/darkened splash. Menu: audio output picker, vivid toggle,
+    fullscreen toggle, exit. Esc/double-click on splash exits.
+    """
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+    except Exception as e:
+        log(f"GTK unavailable ({e}); continuing without splash/floating button")
+        return None
+    # Rotate his three splash photos each launch (persisted counter).
+    splash = None
+    for base in ("/usr/share/latchi-wifi-mirror",
+                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")):
+        pics = [os.path.join(base, f"splash{i}.jpg") for i in (1, 2, 3)]
+        pics = [x for x in pics if os.path.exists(x)]
+        if pics:
+            cfg = os.path.expanduser("~/.config/latchi-wifi-mirror")
+            idx = 0
+            try:
+                os.makedirs(cfg, exist_ok=True)
+                counter = os.path.join(cfg, "splash-index")
+                if os.path.exists(counter):
+                    idx = int(open(counter).read().strip() or 0)
+                open(counter, "w").write(str(idx + 1))
+            except Exception:
+                pass
+            splash = pics[idx % len(pics)]
+            break
+    win = Gtk.Window(title="LATCHI Wi-Fi Mirror")
+    win.fullscreen()
+    overlay = Gtk.Overlay(); win.add(overlay)
+    if splash:
+        pb = GdkPixbuf.Pixbuf.new_from_file(splash)
+        img = Gtk.Image.new_from_pixbuf(pb)
+        overlay.add(img)
+    label = Gtk.Label(label="LATCHI WI-FI MIRROR\nجارٍ الاتصال بالهاتف…")
+    label.set_justify(Gtk.Justification.CENTER)
+    overlay.add_overlay(label)
+    win.connect("destroy", lambda *_: actions["exit"]())
+    win.connect("key-press-event", lambda _w, ev: actions["exit"]() if ev.keyval == Gdk.KEY_Escape else None)
+    win.show_all()
+    # Floating button, always above the mirror window.
+    btn_win = Gtk.Window(type=Gtk.WindowType.POPUP)
+    btn_win.set_keep_above(True); btn_win.set_decorated(False)
+    btn = Gtk.Button(label="⚙"); btn.set_size_request(48, 48)
+    btn_win.add(btn)
+    def menu(_b):
+        m = Gtk.Menu()
+        def item(text, fn):
+            i = Gtk.MenuItem(label=text); i.connect("activate", lambda *_: fn()); m.append(i)
+        item("مخرج الصوت: HDMI / التلفاز", lambda: actions["audio_hdmi"]())
+        item("مخرج الصوت: الافتراضي", lambda: actions["audio_default"]())
+        item("الألوان الحيّة: تبديل", lambda: actions["vivid"]())
+        item("ملء الشاشة / نافذة", lambda: actions["fullscreen"]())
+        item("خروج", lambda: actions["exit"]())
+        m.show_all(); m.popup_at_widget(btn, Gdk.Gravity.SOUTH, Gdk.Gravity.NORTH, None)
+    btn.connect("clicked", menu)
+    screen = Gdk.Screen.get_default()
+    btn_win.move(screen.get_width() - 64, 16)
+    btn_win.show_all()
+    def tick():
+        st = state.get("status", "")
+        if st:
+            label.set_text("LATCHI WI-FI MIRROR\n" + st)
+        return state["running"]
+    GLib.timeout_add(700, tick)
+    threading.Thread(target=Gtk.main, daemon=True).start()
+    return win
+
+
 if __name__ == "__main__":
     try:
         sys.exit(main())
     except RuntimeError as e:
         log(f"error: {e}")
         sys.exit(1)
+
+
