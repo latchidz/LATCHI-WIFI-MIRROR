@@ -35,7 +35,7 @@ cd "$ROOT/android"
 APK="$ROOT/android/app/build/outputs/apk/release/app-release.apk"
 test -f "$APK"
 mkdir -p "$ROOT/artifacts"
-cp "$APK" "$ROOT/artifacts/LATCHI-WiFi-Mirror-Android-v0.2.0-alpha3.apk"
+cp "$APK" "$ROOT/artifacts/LATCHI-WiFi-Mirror-Android-v0.2.0-alpha4.apk"
 python3 - "$ROOT/artifacts" <<'PY'
 import pathlib,hashlib,sys
 p=next(pathlib.Path(sys.argv[1]).glob('*.apk'))

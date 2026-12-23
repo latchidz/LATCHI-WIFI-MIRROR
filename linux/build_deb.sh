@@ -2,7 +2,7 @@
 # Build the LATCHI Wi-Fi Mirror Linux receiver .deb (x86_64/amd64).
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${1:-0.2.0}"
+VERSION="${1:-0.2.1}"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/applications" \
@@ -14,7 +14,7 @@ Version: $VERSION
 Section: video
 Priority: optional
 Architecture: amd64
-Depends: python3 (>= 3.8), adb, ffmpeg
+Depends: python3 (>= 3.8), adb, ffmpeg, pulseaudio-utils
 Maintainer: LATCHI STUDIO
 Description: LATCHI Wi-Fi Mirror receiver for Linux
  Mirrors the phone screen to this computer over USB cable (preferred

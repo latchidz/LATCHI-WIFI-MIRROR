@@ -11,6 +11,7 @@ restarting the session.
 Protocol: same LWM1 wire format as the Windows receiver (common/protocol.hpp).
 """
 import argparse
+import shutil
 import os
 import re
 import socket
@@ -166,15 +167,65 @@ def video_player(vivid):
     return Player([
         "ffplay", "-hide_banner", "-loglevel", "error",
         "-fflags", "nobuffer", "-flags", "low_delay",
-        "-framedrop", "-sync", "ext",
+        "-probesize", "32768", "-analyzeduration", "0", "-max_delay", "0",
+        # Raw H.264 carries no timing: without -framerate ffplay assumes 25 fps
+        # and paces a 60-120 fps game stream into a growing queue (constant,
+        # slowly increasing delay). Declaring 120 lets framedrop show latest.
+        "-framerate", "120",
+        "-framedrop", "-sync", "video",
         "-f", "h264", "-vf", vf,
         "-window_title", "LATCHI Wi-Fi Mirror",
         "-i", "pipe:0",
     ], "video")
 
 
-def audio_player():
-    # Default PulseAudio/PipeWire sink: follows HDMI/TV when it becomes default.
+def pactl(*args):
+    try:
+        r = subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def audio_sinks():
+    """[(name, description)] of PulseAudio/PipeWire sinks."""
+    sinks, name = [], None
+    for line in pactl("list", "sinks").splitlines():
+        line = line.strip()
+        if line.startswith("Name:"):
+            name = line[5:].strip()
+        elif line.startswith("Description:") and name:
+            sinks.append((name, line[12:].strip())); name = None
+    return sinks
+
+
+def pick_audio_sink(prefer_hdmi=True):
+    """Current default sink, or an HDMI sink when one exists (TV)."""
+    sinks = audio_sinks()
+    default = pactl("get-default-sink")
+    if prefer_hdmi:
+        for name, desc in sinks:
+            if "hdmi" in (name + desc).lower():
+                return name, desc, default
+    for name, desc in sinks:
+        if name == default:
+            return name, desc, default
+    return (default or None), "", default
+
+
+def audio_player(sink=None):
+    # paplay (PulseAudio/PipeWire native) instead of ffplay/SDL: SDL pins the
+    # device chosen at start and never follows an HDMI switch, which left the
+    # sound on PC speakers. paplay streams to the named/default sink and the
+    # server moves it when the default changes mid-session.
+    if shutil.which("paplay"):
+        cmd = ["paplay", "--raw", "--format=s16le", "--rate=48000",
+               "--channels=2", "--latency-msec=40",
+               "--stream-name=LATCHI Wi-Fi Mirror"]
+        if sink:
+            cmd.append(f"--device={sink}")
+        return Player(cmd, "audio")
+    log("paplay not found; falling back to ffplay (audio may not follow HDMI)")
     return Player([
         "ffplay", "-hide_banner", "-loglevel", "error", "-nodisp",
         "-fflags", "nobuffer", "-flags", "low_delay",
@@ -183,10 +234,26 @@ def audio_player():
     ], "audio")
 
 
-def video_loop(sock, vivid, state):
+def watch_default_sink(state):
+    """Log default-sink changes so the user sees where sound is going."""
+    if not shutil.which("pactl"):
+        return
+    last = pactl("get-default-sink")
+    while state["running"]:
+        time.sleep(2)
+        cur = pactl("get-default-sink")
+        if cur and cur != last:
+            last = cur
+            desc = dict(audio_sinks()).get(cur, "")
+            log(f"audio output changed -> {desc or cur}")
+            state["audio_sink"] = cur
+
+
+def video_loop(sock, vivid, state, request_sync=None):
     player = None
     frames = 0
     started = time.time()
+    base_pts = None; base_wall = None; need_key = False; config = None
     try:
         while state["running"]:
             magic, kind, flags, hsize, size, pts, w, h, sw, sh, gen = \
@@ -194,16 +261,38 @@ def video_loop(sock, vivid, state):
             if magic != MAGIC or hsize != 32 or kind not in (VIDEO_CONFIG, VIDEO):
                 raise ConnectionError("bad video packet")
             data = recvn(sock, size)
+            if kind == VIDEO_CONFIG:
+                config = data
             if player is None:
+                if need_key and not (flags & 1):
+                    continue  # wait for keyframe after a latency reset
                 player = video_player(vivid)
+                if config:
+                    player.write(config)
+                need_key = False; base_pts = None
                 log(f"video {w}x{h} (phone screen {sw}x{sh})")
+            # Accumulated-queue guard: if frame timestamps fall >300 ms behind
+            # wall clock, queued frames are stale; restart player at next
+            # keyframe (latest-frame-wins) instead of showing old video.
+            if kind == VIDEO and pts:
+                now = time.time()
+                if base_pts is None:
+                    base_pts, base_wall = pts, now
+                drift_ms = ((now - base_wall) - (pts - base_pts) / 1e6) * 1000
+                state["lag_ms"] = max(0, int(drift_ms))
+                if drift_ms > 300:
+                    log(f"video lag {int(drift_ms)} ms — dropping queued frames, resyncing to latest")
+                    player.stop(); player = None; need_key = True
+                    if request_sync:
+                        request_sync()
+                    continue
             player.write(data)
             if kind == VIDEO:
                 frames += 1
                 state["frames"] = frames
                 if frames % 300 == 0:
                     fps = frames / max(1.0, time.time() - started)
-                    log(f"{frames} frames, ~{fps:.0f} fps average")
+                    log(f"{frames} frames, ~{fps:.0f} fps average, lag ~{state.get('lag_ms',0)} ms, audio -> {state.get('audio_sink','default')}")
     except (ConnectionError, OSError) as e:
         if state["running"]:
             log(f"video stopped: {e}")
@@ -213,7 +302,7 @@ def video_loop(sock, vivid, state):
         state["running"] = False
 
 
-def audio_loop(sock, state):
+def audio_loop(sock, state, prefer_hdmi=True, device=None):
     player = None
     try:
         magic, kind, flags, hsize, size, pts, w, h, sw, sh, gen = \
@@ -222,8 +311,13 @@ def audio_loop(sock, state):
         rate, channels, bits = struct.unpack(">IHH", config[:8])
         if kind != AUDIO_CONFIG or (rate, channels, bits) != (48000, 2, 16):
             raise ConnectionError("unsupported audio format")
-        player = audio_player()
-        log("audio 48 kHz stereo -> system default output (TV/HDMI follows automatically)")
+        sink, desc, default = (device, "", "") if device else pick_audio_sink(prefer_hdmi)
+        player = audio_player(sink)
+        state["audio_sink"] = sink or "default"
+        log(f"audio 48 kHz stereo -> {desc or sink or 'system default'}"
+            + (f" (system default was {default})" if default and sink != default else "")
+            + " — follows default-output changes mid-session")
+        threading.Thread(target=watch_default_sink, args=(state,), daemon=True).start()
         while state["running"]:
             magic, kind, flags, hsize, size, pts, w, h, sw, sh, gen = \
                 HEADER.unpack(recvn(sock, 32))
@@ -241,6 +335,9 @@ def audio_loop(sock, state):
 def main():
     ap = argparse.ArgumentParser(description="LATCHI Wi-Fi Mirror Linux receiver")
     ap.add_argument("--serial", help="ADB serial to use (default: USB first, then Wi-Fi)")
+    ap.add_argument("--no-hdmi", action="store_true",
+                    help="do not prefer an HDMI/TV sink for audio")
+    ap.add_argument("--audio-device", help="PulseAudio sink name for audio (see: pactl list sinks short)")
     ap.add_argument("--no-vivid", action="store_true",
                     help="disable vivid Super-AMOLED-style color enhancement")
     args = ap.parse_args()
@@ -276,15 +373,15 @@ def main():
         vport = forward(serial, video_name)
         aport = forward(serial, audio_name)
         ports += [vport, aport]
-        vsock = connect(vport)
+        vsock = connect(vport); vsock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 131072)
         asock = connect(aport)
         socks += [vsock, asock]
         authenticate(vsock, token)
         authenticate(asock, token)
         log("connected — open/approve capture in the phone app if asked")
 
-        vt = threading.Thread(target=video_loop, args=(vsock, not args.no_vivid, state), daemon=True)
-        at = threading.Thread(target=audio_loop, args=(asock, state), daemon=True)
+        vt = threading.Thread(target=video_loop, args=(vsock, not args.no_vivid, state, lambda: write_int(coord, 3)), daemon=True)
+        at = threading.Thread(target=audio_loop, args=(asock, state, not args.no_hdmi, args.audio_device), daemon=True)
         vt.start()
         at.start()
 
