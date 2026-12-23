@@ -29,7 +29,30 @@ Handle Adb::spawn(const std::vector<std::string>& args)const{
     ChildHandles child({nullFile.value},nullFile.value,nullFile.value);PROCESS_INFORMATION pi{};auto cmd=childCommand(binary_,args);
     if(!CreateProcessW(binary_.c_str(),&cmd[0],nullptr,nullptr,TRUE,CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,nullptr,&child.info.StartupInfo,&pi))throw std::runtime_error("Input helper launch failed");CloseHandle(pi.hThread);return Handle(pi.hProcess);
 }
-std::vector<std::string> Adb::wirelessDevices(const std::vector<MdnsService>& services)const{auto r=run({"devices","-l"});std::vector<std::string> out;if(r.code)return out;std::set<std::string> tls;for(const auto&s:services)if(s.type=="_adb-tls-connect._tcp")tls.insert(s.address);std::istringstream lines(r.output);std::string line;while(std::getline(lines,line)){std::istringstream row(line);std::string serial,state;row>>serial>>state;if(state!="device"||serial.size()>200)continue;if(tls_service_serial(serial)||(ipv4_port(serial)&&(tls.count(serial)||serial==manualEndpoint_)))out.push_back(serial);if(out.size()==16)break;}return out;}
+std::vector<AdbDevice> Adb::devices(const std::vector<MdnsService>& services)const{
+    auto r=run({"devices","-l"});std::vector<AdbDevice> usb,wireless;if(r.code)return {};
+    std::set<std::string> tls,seen;for(const auto&s:services)if(s.type=="_adb-tls-connect._tcp")tls.insert(s.address);
+    std::istringstream lines(r.output);std::string line;
+    while(std::getline(lines,line)){
+        std::istringstream row(line);std::string serial,state;row>>serial>>state;
+        if(state!="device"||serial.size()>200||!seen.insert(serial).second)continue;
+        // Wireless stays TLS-only: an mDNS TLS service name, or an ip:port
+        // that mDNS announced as TLS / the user connected to after the TLS
+        // preflight in connectManual(). A bare ip:port (legacy tcpip, incl.
+        // :5555) is never accepted.
+        if(tls_service_serial(serial)||(ipv4_port(serial)&&(tls.count(serial)||serial==manualEndpoint_)))wireless.push_back({serial,false});
+        // USB: bare hardware serial (usb_serial rejects any ip:port shape).
+        // The forward protocol over the cable is identical to wireless.
+        else if(usb_serial(serial))usb.push_back({serial,true});
+    }
+    // Cable first: lower latency and no Wi-Fi dependency when both exist.
+    std::vector<AdbDevice> out;for(auto& d:usb){if(out.size()<16)out.push_back(std::move(d));}
+    for(auto& d:wireless){if(out.size()<16)out.push_back(std::move(d));}
+    return out;
+}
+std::vector<std::string> Adb::wirelessDevices(const std::vector<MdnsService>& services)const{
+    std::vector<std::string> out;for(const auto& d:devices(services))if(!d.usb)out.push_back(d.serial);return out;
+}
 CommandResult Adb::connectManual(const std::string& endpoint){
     if(!debug_endpoint(endpoint))throw std::runtime_error("Use the private IPv4:port from official Wireless debugging, not legacy 5555");
     const size_t colon=endpoint.find(':');const auto probe=probeAdbTls(endpoint.substr(0,colon),std::stoi(endpoint.substr(colon+1)));

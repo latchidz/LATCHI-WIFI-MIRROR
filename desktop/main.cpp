@@ -54,7 +54,8 @@ struct App {
     uint64_t qrGeneration=0;
     bool qrSucceeded=false,helperReady=false,mdnsAvailable=false;
     size_t mdnsCount=0,deviceCount=0;
-    bool fullscreen=false,stretchFullscreen=true,dragging=false;uint16_t lastX=0,lastY=0;
+    bool fullscreen=false,stretchFullscreen=true,vivid=true,dragging=false;uint16_t lastX=0,lastY=0;
+    std::wstring transportLabel; // L"USB" / L"Wi-Fi" of the live session, empty when none
     WINDOWPLACEMENT placement{sizeof(placement)};LONG_PTR savedStyle=0;
     int clientW=1100,clientH=750;
     ~App(){alive=false;stopCurrent();if(worker.joinable())worker.join();clearQr();renderer.reset();for(HFONT f:{titleFont,normalFont,smallFont,headingFont,monoFont})if(f)DeleteObject(f);}
@@ -76,7 +77,11 @@ struct App {
         text+=mdnsAvailable?L"mDNS last query: OK\r\n":L"mDNS last query: unavailable or not queried; manual pairing remains available\r\n";
         text+=L"TLS discovery records: "+std::to_wstring(mdnsCount)+L"; online eligible transports: "+std::to_wstring(deviceCount)+L"\r\n";
         text+=L"Pairing/connection task: "+std::wstring(busy?L"BUSY (bounded timeout)":L"IDLE")+L"\r\n\r\n"+message+L"\r\n\r\n";
-        text+=L"Display active: "+std::wstring(fullscreen_stretch(fullscreen,stretchFullscreen)?L"FULLSCREEN / STRETCH":fullscreen?L"FULLSCREEN / FIT":L"WINDOWED / FIT")+L"\r\nFullscreen preference: "+std::wstring(stretchFullscreen?L"STRETCH":L"FIT")+L"\r\n\r\n";
+        text+=L"Display active: "+std::wstring(fullscreen_stretch(fullscreen,stretchFullscreen)?L"FULLSCREEN / STRETCH":fullscreen?L"FULLSCREEN / FIT":L"WINDOWED / FIT")+L"\r\nFullscreen preference: "+std::wstring(stretchFullscreen?L"STRETCH":L"FIT")+L"\r\n";
+        text+=L"Transport: "+(transportLabel.empty()?std::wstring(L"not connected"):transportLabel)+L"\r\n";
+        text+=L"Vivid presentation (Ctrl+Shift+V): "+std::wstring(vivid?L"ON (full-range BT.709 + saturation/contrast/edge)":L"OFF (limited-range BT.709)")+L"\r\n";
+        if(renderer)text+=L"Measured stream rate bucket: "+std::to_wstring(renderer->frameRate())+L" fps\r\n";
+        text+=L"\r\n";
         for(const auto& line:events)text+=line+L"\r\n";
         text+=L"\r\nLocal summary only. No pairing code, QR password, session token, phone serial or ADB key is included. Nothing is uploaded automatically.\r\nWindows8/8.1 and real phone/network performance are not certified by build tests.";
         return text;
@@ -117,7 +122,20 @@ struct App {
         const wchar_t* labels[]={autoConnect?L"إيقاف الاتصال":L"استئناف الاتصال",controlPreference?L"تحكّم الحاسوب: مفعّل":L"تحكّم الحاسوب: متوقف",stretchFullscreen?L"ملء الشاشة: تمديد كامل":L"ملء الشاشة: النسبة الأصلية"};int indices[]={4,6,8};
         for(int i=0;i<3;i++)if(buttons[indices[i]]){wchar_t old[128]{};GetWindowTextW(buttons[indices[i]],old,128);if(std::wstring(old)!=labels[i])SetWindowTextW(buttons[indices[i]],labels[i]);}
     }
-    void loadDisplayPreference(){stretchFullscreen=GetPrivateProfileIntW(L"display",L"stretch_fullscreen",1,(adb->stateDir()+L"\\preferences.ini").c_str())!=0;updateButtonLabels();}
+    void loadDisplayPreference(){
+        stretchFullscreen=GetPrivateProfileIntW(L"display",L"stretch_fullscreen",1,(adb->stateDir()+L"\\preferences.ini").c_str())!=0;
+        vivid=GetPrivateProfileIntW(L"display",L"vivid",1,(adb->stateDir()+L"\\preferences.ini").c_str())!=0;
+        if(renderer)renderer->setVivid(vivid);
+        updateButtonLabels();
+    }
+    void toggleVivid(){
+        vivid=!vivid;
+        WritePrivateProfileStringW(L"display",L"vivid",vivid?L"1":L"0",(adb->stateDir()+L"\\preferences.ini").c_str());
+        if(renderer)renderer->setVivid(vivid);
+        setStatus(vivid?L"العرض الحيوي مفعّل: ألوان أغنى وحدة خفيفة (Ctrl+Shift+V للإيقاف)"
+                       :L"العرض الحيوي متوقف: ألوان BT.709 القياسية (Ctrl+Shift+V للتفعيل)");
+        InvalidateRect(window,nullptr,FALSE);
+    }
     void toggleStretch(){
         stretchFullscreen=!stretchFullscreen;
         WritePrivateProfileStringW(L"display",L"stretch_fullscreen",stretchFullscreen?L"1":L"0",(adb->stateDir()+L"\\preferences.ini").c_str());
@@ -184,7 +202,7 @@ struct App {
             if(!initialized){
                 if(!retryRequested.exchange(false)){Sleep(100);continue;}
                 Busy task(busy);
-                try{adb->initialize();initialized=true;last=adb->remembered();saved=adb->savedEndpoint();{std::lock_guard<std::mutex> g(mutex);helperReady=true;endpointPrefill=saved;}setStatus(L"اختر QR أو كود الاقتران. إذا كان الهاتف مقترنًا، ابدأ التقاط الشاشة أو استخدم الاتصال اليدوي.");}
+                try{adb->initialize();initialized=true;last=adb->remembered();saved=adb->savedEndpoint();{std::lock_guard<std::mutex> g(mutex);helperReady=true;endpointPrefill=saved;}setStatus(L"وصّل الهاتف بكابل USB (فعّل تصحيح USB ووافق على طلب السماح على الهاتف) للاتصال الفوري، أو اختر QR أو كود الاقتران للواي فاي. إذا كان الهاتف مقترنًا، ابدأ التقاط الشاشة.");}
                 catch(const std::exception& e){{std::lock_guard<std::mutex> g(mutex);helperReady=false;pending.reset();}clearQr(L"ADB لم يبدأ. افتح تشخيص الاتصال من النافذة الرئيسية.");setStatus(L"تعذر تشغيل ربط ADB على الحاسوب: "+wide(e.what())+L" • زر التشخيص ينسخ التفاصيل. بعد الإصلاح اضغط اتصالًا يدويًا أو إقرانًا لإعادة التهيئة.");}
                 continue;
             }
@@ -233,19 +251,50 @@ struct App {
                     {std::lock_guard<std::mutex> g(mutex);hasQr=bool(qr);}if(hasQr)continue;
                 }
                 if(!autoConnect)continue;
-                auto devices=adb->wirelessDevices(records);{std::lock_guard<std::mutex> g(mutex);deviceCount=devices.size();}
-                std::string chosen,chosenId,chosenEndpoint;std::set<std::string> physical;size_t queried=0;
+                // USB transports come first from devices(): the cable wins
+                // over Wi-Fi for the same phone, and a plugged-in phone is
+                // an explicit choice. Selection order:
+                //   1. the remembered phone (USB copy of it preferred);
+                //   2. the phone just paired / manually addressed, unless
+                //      its USB transport is also present (then USB);
+                //   3. a single USB phone;
+                //   4. a single known phone overall.
+                // Several USB phones, or several wireless phones with no
+                // remembered one, still stop and ask instead of guessing.
+                auto devices=adb->devices(records);{std::lock_guard<std::mutex> g(mutex);deviceCount=devices.size();}
+                struct Candidate{std::string serial,id,endpoint;bool usb=false,preferred=false;};
+                std::vector<Candidate> candidates;std::set<std::string> physical;size_t queried=0;
                 for(size_t i=0;i<devices.size()&&alive;i++){
-                    const auto& serial=devices[i];auto endpoint=tls_endpoint_for_serial(serial,records);
-                    if(!preferredHost.empty()&&!same_private_host(endpoint,preferredHost))continue;
+                    const auto& device=devices[i];
+                    std::string endpoint=device.usb?std::string():tls_endpoint_for_serial(device.serial,records);
+                    bool preferred=!device.usb&&!preferredHost.empty()&&same_private_host(endpoint,preferredHost);
                     if(queried++>=4)break;
-                    auto id=adb->identity(serial);if(id.empty()||!physical.insert(id).second)continue;
-                    if((!last.empty()&&id==last)||(last.empty()&&chosen.empty())){chosen=serial;chosenId=id;chosenEndpoint=endpoint;}
+                    auto id=adb->identity(device.serial);if(id.empty())continue;
+                    physical.insert(id);
+                    candidates.push_back({device.serial,id,endpoint,device.usb,preferred});
                 }
-                if(last.empty()&&preferredHost.empty()&&physical.size()>1){setStatus(L"وُجد أكثر من هاتف موثوق. استخدم «اتصال يدوي» بعنوان الهاتف المطلوب بدل الاختيار العشوائي.");continue;}
+                std::string chosen,chosenId,chosenEndpoint;bool chosenUsb=false;
+                auto pick=[&](const Candidate& c){chosen=c.serial;chosenId=c.id;chosenEndpoint=c.endpoint;chosenUsb=c.usb;};
+                for(const auto& c:candidates)if(!last.empty()&&c.id==last&&(chosen.empty()||c.usb)){pick(c);if(c.usb)break;}
+                if(chosen.empty()){
+                    const Candidate* addressed=nullptr;
+                    for(const auto& c:candidates)if(c.preferred){addressed=&c;break;}
+                    if(addressed){
+                        pick(*addressed);
+                        for(const auto& c:candidates)if(c.usb&&c.id==addressed->id){pick(c);break;}
+                    }
+                }
+                if(chosen.empty()){
+                    std::set<std::string> usbPhones;
+                    for(const auto& c:candidates)if(c.usb)usbPhones.insert(c.id);
+                    if(usbPhones.size()==1){for(const auto& c:candidates)if(c.usb){pick(c);break;}}
+                    else if(usbPhones.size()>1){setStatus(L"وُجد أكثر من هاتف موصول بـ USB. افصل الهواتف الأخرى أو استخدم «اتصال يدوي» بعنوان الهاتف المطلوب.");continue;}
+                    else if(last.empty()&&physical.size()==1&&!candidates.empty())pick(candidates.front());
+                    else if(last.empty()&&physical.size()>1){setStatus(L"وُجد أكثر من هاتف موثوق. وصّل الهاتف المطلوب بـ USB أو استخدم «اتصال يدوي» بعنوانه بدل الاختيار العشوائي.");continue;}
+                }
                 if(chosen.empty()){
                     if(!saved.empty()&&GetTickCount64()>=nextReconnect){nextReconnect=GetTickCount64()+15000;try{auto result=adb->connectManual(saved);if(connected(result)){nextDiscovery=0;setStatus(L"أُعيد اتصال الهاتف المقترن. في انتظار تطبيق الالتقاط.");}else setStatus(failure(result,false));}catch(const std::exception& e){setStatus(L"إعادة الاتصال بالعنوان المحفوظ لم تكتمل: "+wide(e.what())+L" • إذا تغير المنفذ استخدم «اتصال يدوي».");}}
-                    else if(GetTickCount64()>=nextWaitingMessage){nextWaitingMessage=GetTickCount64()+30000;setStatus(L"لا يوجد هاتف متصل بعد. QR والكود بديلان رسميان؛ بعد الإقران استخدم «اتصال يدوي» إذا تعطل الاكتشاف، بمنفذ الصفحة الرئيسية المختلف عن منفذ الكود.");}
+                    else if(GetTickCount64()>=nextWaitingMessage){nextWaitingMessage=GetTickCount64()+30000;setStatus(L"لا يوجد هاتف متصل بعد. وصّل كابل USB مع تفعيل تصحيح USB والموافقة على طلب السماح على الهاتف، أو استخدم QR/الكود للواي فاي؛ بعد الإقران استخدم «اتصال يدوي» إذا تعطل الاكتشاف، بمنفذ الصفحة الرئيسية المختلف عن منفذ الكود.");}
                     continue;
                 }
                 bool pendingAction=false;{std::lock_guard<std::mutex> g(mutex);pendingAction=bool(pending)||bool(qr);}if(pendingAction)continue;
@@ -253,12 +302,14 @@ struct App {
                     auto opened=adb->run({"-s",chosen,"shell","am","start","-n","dz.latchi.wifimirror/.MainActivity"},{},5000);
                     if(opened.code||opened.output.find("Error")!=std::string::npos){setStatus(L"الهاتف متصل لكن فتح التطبيق لم ينجح. تأكد من تثبيت APK المحدّث، ثم افتحه يدويًا.");nextWaitingMessage=GetTickCount64()+15000;}
                 }
-                auto s=std::make_shared<Session>(*adb,*renderer,chosen);s->status=[this](const std::wstring& text){setStatus(text);};s->pcControl=controlPreference.load();
-                {std::lock_guard<std::mutex> g(mutex);if(pending||qr||!autoConnect)continue;current=s;}
+                auto s=std::make_shared<Session>(*adb,*renderer,chosen,chosenUsb);s->status=[this](const std::wstring& text){setStatus(text);};s->pcControl=controlPreference.load();
+                {std::lock_guard<std::mutex> g(mutex);if(pending||qr||!autoConnect)continue;current=s;transportLabel=s->transportLabel();}
                 s->run();bool streamed=s->frames()>0;
-                {std::lock_guard<std::mutex> g(mutex);if(current==s)current.reset();}
+                {std::lock_guard<std::mutex> g(mutex);if(current==s){current.reset();transportLabel.clear();}}
                 renderer->clear();refresh();
-                if(streamed){last=chosenId;preferredHost.clear();if(chosenEndpoint.empty())chosenEndpoint=adb->connectedEndpoint();adb->remember(last,chosenEndpoint);saved=chosenEndpoint;{std::lock_guard<std::mutex> g(mutex);endpointPrefill=saved;}}
+                if(streamed){last=chosenId;preferredHost.clear();
+                    if(chosenUsb){adb->remember(last,saved);} // keep the saved Wi-Fi endpoint for later cable-free use
+                    else{if(chosenEndpoint.empty())chosenEndpoint=adb->connectedEndpoint();adb->remember(last,chosenEndpoint);saved=chosenEndpoint;{std::lock_guard<std::mutex> g(mutex);endpointPrefill=saved;}}}
                 if(alive)Sleep(200);
             }catch(const std::exception& e){setStatus(L"لم تكتمل هذه الخطوة: "+wide(e.what())+L" • يمكنك إعادة المحاولة أو استخدام الكود/الاتصال اليدوي.");nextDiscovery=GetTickCount64()+1500;nextWaitingMessage=GetTickCount64()+15000;Sleep(100);}
         }
@@ -267,19 +318,21 @@ struct App {
     void paintTo(HDC target){
         RECT area{};GetClientRect(window,&area);if(!target||area.right<1||area.bottom<1)return;if(fullscreen){ui::fill(target,area,ui::Background);return;}HDC dc=paintBuffer.get(target,area.right,area.bottom);ui::fill(dc,area,ui::Background);
         if(!fullscreen){
-            std::wstring text;bool ready=false;{std::lock_guard<std::mutex> g(mutex);text=message;ready=helperReady;}
+            std::wstring text,transport;bool ready=false;{std::lock_guard<std::mutex> g(mutex);text=message;ready=helperReady;transport=transportLabel;}
             auto active=session();const bool live=active&&active->connected();
             ui::rounded(dc,ui::rect(px(24),px(22),px(46),px(46)),px(14),RGB(15,49,47),RGB(31,91,80));ui::icon(dc,FULLSCREEN,px(47),px(45),px(24),ui::Accent);
             ui::text(dc,L"LATCHI",ui::rect(px(84),px(17),px(180),px(34)),titleFont,ui::Text,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
             ui::text(dc,L"WI-FI MIRROR  /  DESKTOP",ui::rect(px(86),px(52),px(270),px(18)),monoFont,ui::Muted,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
             const int pillW=px(176),pillX=clientW-px(24)-pillW;ui::rounded(dc,ui::rect(pillX,px(30),pillW,px(32)),px(28),live?RGB(13,48,43):RGB(18,32,47),live?RGB(30,104,83):ui::Border);
             ui::dot(dc,pillX+px(17),px(46),px(4),live?ui::Accent:!autoConnect?ui::Amber:ui::Dim);
-            ui::text(dc,live?L"متصل بالهاتف":!autoConnect?L"الاتصال متوقف":ready?L"جاهز لربط الهاتف":L"جارٍ التهيئة…",ui::rect(pillX+px(30),px(30),pillW-px(43),px(32)),smallFont,live?ui::Accent:ui::Muted);
+            std::wstring pill=live?(transport.empty()?std::wstring(L"متصل بالهاتف"):L"متصل • "+transport)
+                :!autoConnect?L"الاتصال متوقف":ready?L"جاهز لربط الهاتف":L"جارٍ التهيئة…";
+            ui::text(dc,pill,ui::rect(pillX+px(30),px(30),pillW-px(43),px(32)),smallFont,live?ui::Accent:ui::Muted);
             if(clientW>px(1100))ui::text(dc,L"اتصال محلي. مساحة بلا حدود.",ui::rect(px(420),px(28),pillX-px(444),px(34)),normalFont,ui::Muted);
             ui::line(dc,px(24),px(87),clientW-px(24),px(87),RGB(25,41,59));
             ui::rounded(dc,displayCard,px(22),ui::Card,ui::Border);ui::rounded(dc,sideCard,px(22),ui::Card,ui::Border);
             ui::text(dc,L"مرآة الهاتف",ui::rect(int(displayCard.left)+px(184),int(displayCard.top)+px(10),int(displayCard.right-displayCard.left)-px(204),px(27)),headingFont,ui::Text);
-            ui::text(dc,L"PHONE DISPLAY  /  SAME WI-FI",ui::rect(int(displayCard.left)+px(184),int(displayCard.top)+px(39),int(displayCard.right-displayCard.left)-px(204),px(17)),monoFont,ui::Dim);
+            ui::text(dc,L"PHONE DISPLAY  /  USB + WI-FI",ui::rect(int(displayCard.left)+px(184),int(displayCard.top)+px(39),int(displayCard.right-displayCard.left)-px(204),px(17)),monoFont,ui::Dim);
             const int sideX=int(sideCard.left)+px(18),sideW=int(sideCard.right-sideCard.left)-px(36);
             ui::text(dc,L"01  /  ربط الهاتف",ui::rect(sideX,sy(14),sideW,sh(26)),normalFont,ui::Text);
             ui::text(dc,L"طريقتان رسميتان. اختر الأسهل لك.",ui::rect(sideX,sy(42),sideW,sh(18)),smallFont,ui::Muted);
@@ -335,7 +388,12 @@ INT_PTR CALLBACK diagnosticsDialog(HWND dialog,UINT msg,WPARAM w,LPARAM l){
 
 int androidKey(WPARAM key,LPARAM bits){if(key>='A'&&key<='Z')return 29+int(key-'A');if(key>='0'&&key<='9')return 7+int(key-'0');if(key>=VK_F1&&key<=VK_F10)return 131+int(key-VK_F1);switch(key){case VK_RETURN:return 66;case VK_SPACE:return 62;case VK_TAB:return 61;case VK_BACK:return 67;case VK_ESCAPE:return 4;case VK_LEFT:return 21;case VK_UP:return 19;case VK_RIGHT:return 22;case VK_DOWN:return 20;case VK_DELETE:return 112;case VK_INSERT:return 124;case VK_HOME:return 122;case VK_END:return 123;case VK_PRIOR:return 92;case VK_NEXT:return 93;case VK_SHIFT:return ((bits>>16)&255)==0x36?60:59;case VK_CONTROL:return (bits&(1<<24))?114:113;case VK_MENU:return (bits&(1<<24))?58:57;case VK_OEM_COMMA:return 55;case VK_OEM_PERIOD:return 56;case VK_OEM_MINUS:return 69;case VK_OEM_PLUS:return 70;case VK_OEM_1:return 74;case VK_OEM_2:return 76;case VK_OEM_3:return 68;case VK_OEM_4:return 71;case VK_OEM_5:return 73;case VK_OEM_6:return 72;case VK_OEM_7:return 75;default:return 0;}}
 int meta(){int m=0;if(GetKeyState(VK_SHIFT)&0x8000)m|=1;if(GetKeyState(VK_MENU)&0x8000)m|=2;if(GetKeyState(VK_CONTROL)&0x8000)m|=0x1000;return m;}
-bool keyboard(UINT msg,WPARAM key,LPARAM bits){if(msg==WM_KEYDOWN&&key==VK_F11){if(bits&(LPARAM(1)<<30))return true;if((GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000))app->toggleStretch();else app->toggleFullscreen();return true;}if(msg==WM_KEYDOWN&&key==VK_ESCAPE&&app->fullscreen){app->toggleFullscreen();return true;}if((GetKeyState(VK_MENU)&0x8000)&&key==VK_F4)return false;int code=androidKey(key,bits);auto s=app->session();if(s&&code){s->key(msg==WM_KEYUP||msg==WM_SYSKEYUP?1:0,code,meta());return true;}return false;}
+bool keyboard(UINT msg,WPARAM key,LPARAM bits){
+    if((msg==WM_KEYDOWN||msg==WM_KEYUP)&&key=='V'&&(GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000)){
+        if(msg==WM_KEYDOWN&&!(bits&(LPARAM(1)<<30)))app->toggleVivid();
+        return true;
+    }
+    if(msg==WM_KEYDOWN&&key==VK_F11){if(bits&(LPARAM(1)<<30))return true;if((GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000))app->toggleStretch();else app->toggleFullscreen();return true;}if(msg==WM_KEYDOWN&&key==VK_ESCAPE&&app->fullscreen){app->toggleFullscreen();return true;}if((GetKeyState(VK_MENU)&0x8000)&&key==VK_F4)return false;int code=androidKey(key,bits);auto s=app->session();if(s&&code){s->key(msg==WM_KEYUP||msg==WM_SYSKEYUP?1:0,code,meta());return true;}return false;}
 LRESULT CALLBACK videoProc(HWND window,UINT msg,WPARAM w,LPARAM l){if(!app)return DefWindowProcW(window,msg,w,l);switch(msg){
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);auto active=app->session();if(!active||!active->connected()){RECT area{};GetClientRect(window,&area);app->paintEmpty(dc,area);}EndPaint(window,&ps);return 0;}
@@ -355,7 +413,7 @@ LRESULT CALLBACK buttonProc(HWND window,UINT msg,WPARAM w,LPARAM l,UINT_PTR,DWOR
         if(msg==WM_MOUSELEAVE&&app->hoverButton==window){app->hoverButton=nullptr;InvalidateRect(window,nullptr,FALSE);}
         if(msg==WM_KEYDOWN&&w==VK_TAB){HWND next=GetNextDlgTabItem(app->window,window,(GetKeyState(VK_SHIFT)&0x8000)!=0);if(next)SetFocus(next);return 0;}
         if(msg==WM_KEYDOWN&&w==VK_RETURN){SendMessageW(app->window,WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(window),BN_CLICKED),reinterpret_cast<LPARAM>(window));return 0;}
-        if((msg==WM_KEYDOWN||msg==WM_KEYUP)&&(w==VK_F11||(w==VK_ESCAPE&&app->fullscreen))){keyboard(msg,w,l);return 0;}
+        if((msg==WM_KEYDOWN||msg==WM_KEYUP)&&(w==VK_F11||(w==VK_ESCAPE&&app->fullscreen)||(w=='V'&&(GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000)))){keyboard(msg,w,l);return 0;}
     }
     return DefSubclassProc(window,msg,w,l);
 }
